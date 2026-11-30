@@ -3,6 +3,9 @@ const { sanitizeCategory } = require('../../../../../../../lib/validation');
 const { checkCategoryRefs } = require('../../../../../../../lib/category-refs');
 const { checkCreatorRoles } = require('../../../../../../../lib/tickets/lifecycle');
 const {
+	TICKET_ACCESS_REFUSED, changedTicketAccess,
+} = require('../../../../../../../lib/dashboard-roles');
+const {
 	updateCommandPermissions,
 	updateStaffRoles,
 } = require('../../../../../../../lib/users');
@@ -187,6 +190,14 @@ module.exports.patch = fastify => ({
 			return res.code(403).send({
 				error: 'Forbidden',
 				message: 'You need the Manage Server permission to change staff roles.',
+				statusCode: 403,
+			});
+		}
+		// in thread tickets, pinged roles are added like staff roles, and the thread channel decides who else sees them
+		if (req.viaDashboardRole && changedTicketAccess(data, original, id => guild.roles.cache.has(id)).length) {
+			return res.code(403).send({
+				error: 'Forbidden',
+				message: TICKET_ACCESS_REFUSED,
 				statusCode: 403,
 			});
 		}

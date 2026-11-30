@@ -41,7 +41,42 @@ function changedDestinations(data, saved) {
 	return DESTINATIONS.filter(field => data[field] !== undefined && !(unchanged[field] ?? same)(data[field], saved?.[field]));
 }
 
+/**
+ * Category settings that decide who's added to thread tickets, and where tickets are created. In a thread ticket, a
+ * role mention adds the role's members who can see the channel, so ping roles work like staff roles there, and members
+ * with Manage Threads in the thread channel can see every ticket in it. So only Manage Server can change them.
+ */
+const TICKET_ACCESS = ['channelType', 'pingRoleRules', 'pingRoles', 'threadParent'];
+const TICKET_ACCESS_REFUSED = 'You need the Manage Server permission to change ping roles, ping rules, the ticket type or the thread channel.';
+
+/**
+ * Who's pinged, and where tickets go, can only change with Manage Server. Roles that were deleted from the server
+ * don't count (checkCategoryRefs drops them from updates).
+ * @param {object} data a sanitised category update, after checkCategoryRefs
+ * @param {object | null} saved the category as it is, or null for a new category
+ * @param {(id: string) => boolean} hasRole whether a role is still in the server
+ * @returns {string[]} the fields in `TICKET_ACCESS` that the update changes
+ */
+function changedTicketAccess(data, saved, hasRole) {
+	const roles = ids => [...new Set((ids ?? []).filter(hasRole))].sort().join();
+	const rules = list => (list ?? [])
+		.map(rule => `${roles(rule.roles)}>${roles(rule.ping)}`)
+		.filter(rule => !rule.startsWith('>'))
+		.sort()
+		.join('|');
+	const unchangedAccess = {
+		channelType: (value, before) => (value ?? 'CHANNEL') === (before ?? 'CHANNEL'),
+		pingRoleRules: (value, before) => rules(value) === rules(before),
+		pingRoles: (value, before) => roles(value) === roles(before),
+		threadParent: same,
+	};
+	return TICKET_ACCESS.filter(field => data[field] !== undefined && !unchangedAccess[field](data[field], saved?.[field]));
+}
+
 module.exports = {
 	DESTINATIONS,
+	TICKET_ACCESS,
+	TICKET_ACCESS_REFUSED,
 	changedDestinations,
+	changedTicketAccess,
 };
