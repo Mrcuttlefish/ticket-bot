@@ -1,4 +1,5 @@
 const { logAdminEvent } = require('../../../../../lib/logging.js');
+const { changedDestinations } = require('../../../../../lib/dashboard-roles');
 const {
 	ChannelType,
 	Colors,
@@ -42,6 +43,17 @@ module.exports.patch = fastify => ({
 		const client = req.routeOptions.config.client;
 		const id = req.params.guild;
 		const guild = client.guilds.cache.get(id);
+		const original = await client.prisma.guild.findUnique({ where: { id } });
+
+		// where transcripts, logs and webhook events go is for Manage Server only: dashboard roles could send every
+		// ticket to a channel or server they read
+		if (req.viaDashboardRole && changedDestinations(data, original).length) {
+			return res.code(403).send({
+				error: 'Forbidden',
+				message: 'You need the Manage Server permission to change where transcripts, logs and webhook events go.',
+				statusCode: 403,
+			});
+		}
 
 		for (const field of ['logChannel', 'transcriptChannel']) {
 			if (!data[field]) continue;
@@ -63,7 +75,6 @@ module.exports.patch = fastify => ({
 			await prepareWebhookSecret(data);
 		}
 
-		const original = await client.prisma.guild.findUnique({ where: { id } });
 		if (data.dashboardRoles !== undefined) {
 			const before = [...(original?.dashboardRoles ?? [])].sort().join();
 			const after = [...data.dashboardRoles].sort().join();
