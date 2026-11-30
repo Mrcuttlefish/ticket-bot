@@ -70,12 +70,14 @@ curl -fs "http://127.0.0.1:$PORT/status" >/dev/null || { echo "The web server di
 node "$ROOT/scripts/smoke/dashboard.cjs" "http://127.0.0.1:$PORT"
 
 # superusers rank above every server's owner, so the bot names them when it starts
+# (the log is read from a file: with pipefail, `logs | grep -q` fails when grep stops reading before the end)
 named="SUPER makes smoke-admin ($SMOKE_USER) a superuser"
 for _ in $(seq 1 15); do
-	"$ENGINE" logs "$BOT" 2>&1 | grep -qF "$named" && break
+	"$ENGINE" logs "$BOT" > "$TMP/bot.log" 2>&1 || true
+	grep -qF "$named" "$TMP/bot.log" && break
 	sleep 1
 done
-"$ENGINE" logs "$BOT" 2>&1 | grep -qF "$named" || { echo "The bot didn't name its superuser"; exit 1; }
+grep -qF "$named" "$TMP/bot.log" || { echo "The bot didn't name its superuser"; exit 1; }
 echo "The bot named its superuser"
 
 # The image's HEALTHCHECK must survive the build and run. Podman drops it from OCI-format images
