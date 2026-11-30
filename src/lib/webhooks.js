@@ -38,8 +38,11 @@ for (const [address, prefix] of [
 for (const [address, prefix] of [
 	['::', 96], // unspecified, loopback and deprecated IPv4-compatible addresses
 	['64:ff9b::', 96], // NAT64
+	['64:ff9b:1::', 48], // local-use NAT64 (RFC 8215)
 	['100::', 64], // discard
+	['2001::', 32], // Teredo (carries an IPv4 address)
 	['2001:db8::', 32], // documentation
+	['2002::', 16], // 6to4 (carries an IPv4 address, e.g. 2002:7f00:1:: is 127.0.0.1)
 	['fc00::', 7], // unique local
 	['fe80::', 10], // link-local
 	['ff00::', 8], // multicast
