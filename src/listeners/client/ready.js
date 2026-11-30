@@ -18,7 +18,8 @@ module.exports = class extends Listener {
 		super(client, {
 			...options,
 			emitter: client,
-			event: 'ready',
+			// discord.js renamed 'ready' to 'clientReady' ('ready' logs a deprecation warning, and v15 drops it)
+			event: 'clientReady',
 			once: true,
 		});
 	}
