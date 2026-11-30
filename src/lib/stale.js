@@ -53,8 +53,9 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 				if (!$.closeAt) continue; // auto-close is turned off
 				const autoCloseAfter = $.closeAt - $.staleSince;
 				const halfway = $.closeAt - (autoCloseAfter / 2);
-				const channel = client.channels.cache.get(ticket.id);
-				if (!channel) {
+				// archived threads (thread tickets nobody wrote in for a week) aren't cached
+				const channel = client.channels.cache.get(ticket.id) ?? await client.channels.fetch(ticket.id).catch(() => null);
+				if (!channel || channel.guildId !== ticket.guildId) {
 					client.tickets.$stale.delete(ticket.id);
 					continue;
 				}
@@ -89,7 +90,8 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 				// set as stale
 				/** @type {import("discord.js").TextChannel} */
 				const channel = await client.channels.fetch(ticket.id).catch(() => null);
-				if (!channel) {
+				// a ticket's ID is its channel's ID; a channel in another server isn't this ticket's (e.g. an old import)
+				if (!channel || channel.guildId !== ticket.guildId) {
 					await client.tickets.finallyClose(ticket.id, { reason: 'channel deleted' });
 					closed++;
 					continue;

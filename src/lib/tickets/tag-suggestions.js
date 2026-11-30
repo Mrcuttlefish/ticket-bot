@@ -12,7 +12,7 @@ const {
 } = require('discord.js');
 const ms = require('ms');
 const ExtendedEmbedBuilder = require('../embed');
-const { compileTagPattern } = require('../security');
+const { matchTagPatterns } = require('../security');
 const {
 	fillTagPlaceholders, getGuildTags,
 } = require('../tags');
@@ -33,11 +33,12 @@ const escapeRegExp = string => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  */
 function findSuggestedTags(tags, text, limit = MAX_SUGGESTIONS) {
 	if (!text?.trim()) return [];
+	// with one time limit for all the patterns (see security.js)
+	const matched = new Set(matchTagPatterns(tags, text));
 	return tags
-		.map(tag => {
-			const regex = compileTagPattern(tag);
+		.map((tag, index) => {
 			let score = 0;
-			if (regex?.test(text)) score = 1000 + tag.regex.length;
+			if (matched.has(index)) score = 1000 + tag.regex.length;
 			else if (tag.name.trim().length >= 3 && new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(tag.name.trim())}($|[^\\p{L}\\p{N}])`, 'iu').test(text)) score = 1;
 			return {
 				score,

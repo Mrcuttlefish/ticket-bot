@@ -864,7 +864,7 @@ module.exports = class TicketManager {
 
 			if (working && process.env.PUBLIC_BOT !== 'true') {
 				let online = 0;
-				for (const member of ticketMembers(channel)) {
+				for (const member of await ticketMembers(channel)) {
 					if (member.user.bot) continue;
 					if (!await isStaff(channel.guild, member.id)) continue;
 					if (member.presence && member.presence.status !== 'offline') online++;

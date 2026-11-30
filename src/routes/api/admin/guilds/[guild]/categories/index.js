@@ -58,11 +58,14 @@ module.exports.get = fastify => ({
 				const avgRating = await getAverageRating(category.tickets);
 				category = {
 					...category,
-					stats: {
-						avgRating: avgRating.toFixed(1),
-						avgResolutionTime: ms(avgResolutionTime),
-						avgResponseTime: ms(avgResponseTime),
-					},
+					// dashboard roles are for settings only, without statistics (see users.js hasDashboardRole)
+					stats: req.viaDashboardRole
+						? undefined
+						: {
+							avgRating: avgRating.toFixed(1),
+							avgResolutionTime: ms(avgResolutionTime),
+							avgResponseTime: ms(avgResponseTime),
+						},
 				};
 				delete category.tickets;
 				return category;

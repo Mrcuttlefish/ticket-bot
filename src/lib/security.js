@@ -245,6 +245,103 @@ function compileTagWildcard(pattern) {
 	return { test: text => matchWildcard(pattern, text) };
 }
 
+// How long all of a message's tag patterns may run together, and how long a pattern that ran out of time is skipped
+// (if it ran for SLOW_AFTER itself: a fast pattern can run out of time that slower ones before it used up).
+const MESSAGE_BUDGET = 50;
+const SLOW_AFTER = 20;
+const SLOW_FOR = 10 * 60_000;
+const MAX_SLOW = 10_000;
+/** @type {Map<string, number>} pattern -> skipped until (ms) */
+const slowPatterns = new Map();
+const clock = () => performance.now();
+const matchScript = new vm.Script(`(() => {
+	const found = [];
+	for (; state.i < regexes.length; state.i++) {
+		state.start = clock();
+		if (regexes[state.i].test(text)) {
+			found.push(state.i);
+			if (first) break;
+		}
+	}
+	return found;
+})()`);
+
+function isSlow(pattern, now) {
+	const until = slowPatterns.get(pattern);
+	if (until === undefined) return false;
+	if (until > now) return true;
+	slowPatterns.delete(pattern);
+	return false;
+}
+
+/**
+ * Which tags' triggers match a message. All of a message's regular expressions run in one go with one time limit
+ * (MESSAGE_BUDGET), rather than one limit each, so a server with many slow patterns can't block the bot for every
+ * server on each message; a pattern that runs out of time doesn't match and is skipped for a while (SLOW_FOR).
+ * Wildcards always take linear time, so they're matched directly. Invalid or unsafe triggers never match.
+ * @param {{ regex?: string | null, matchType?: string }[]} tags
+ * @param {string} text
+ * @param {object} [options]
+ * @param {boolean} [options.first] only the first matching tag
+ * @param {number} [options.budget] in ms
+ * @returns {number[]} the indexes of the matching tags, in order
+ */
+function matchTagPatterns(tags, text, {
+	first = false, budget = MESSAGE_BUDGET,
+} = {}) {
+	text = String(text ?? '');
+	const now = Date.now();
+	const found = [];
+	const regexes = [];
+	const patterns = [];
+	const indexes = [];
+	for (const [index, tag] of tags.entries()) {
+		if (!tag?.regex) continue;
+		if (tag.matchType === 'WILDCARD') {
+			if (compileTagWildcard(tag.regex)?.test(text)) {
+				found.push(index);
+				if (first) break; // only regular expressions before it matter
+			}
+		} else if (!isSlow(tag.regex, now) && checkTagRegex(tag.regex).ok) {
+			regexes.push(new RegExp(tag.regex, 'mi'));
+			patterns.push(tag.regex);
+			indexes.push(index);
+		}
+	}
+
+	const deadline = performance.now() + budget;
+	const state = {
+		i: 0,
+		start: 0,
+	};
+	while (state.i < regexes.length) {
+		const timeout = Math.floor(deadline - performance.now());
+		if (timeout < 1) break;
+		Object.assign(regexContext, {
+			clock,
+			first,
+			regexes,
+			state,
+			text,
+		});
+		try {
+			for (const i of matchScript.runInContext(regexContext, { timeout })) found.push(indexes[i]);
+			break;
+		} catch (error) {
+			if (error?.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+			if (performance.now() - state.start >= SLOW_AFTER) {
+				if (slowPatterns.size >= MAX_SLOW) slowPatterns.clear();
+				slowPatterns.set(patterns[state.i], now + SLOW_FOR);
+			}
+			state.i++; // carry on with the rest, in the time that's left
+		} finally {
+			for (const key of ['clock', 'first', 'regexes', 'state', 'text']) regexContext[key] = null;
+		}
+	}
+	found.sort((a, b) => a - b);
+	return first ? found.slice(0, 1) : found;
+}
+
 /**
  * Check a tag's trigger for its match type.
  * @param {string} pattern
@@ -266,6 +363,7 @@ module.exports = {
 	compileTagPattern,
 	compileTagRegex,
 	compileTagWildcard,
+	matchTagPatterns,
 	matchWildcard,
 	testWithTimeout,
 	escapeHTML,

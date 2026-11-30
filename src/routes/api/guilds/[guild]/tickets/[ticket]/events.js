@@ -16,6 +16,9 @@ module.exports.get = fastify => ({
 		const client = req.routeOptions.config.client;
 		const found = await findViewableTicket(req, res);
 		if (!found) return;
+		// The browser may have left while it was signed in or the ticket was looked up. Its connection's 'close' has
+		// been and gone then, and nothing would end the stream. (From here to the 'close' listeners is synchronous.)
+		if (res.raw.destroyed) return res.hijack();
 		const { ticket } = found;
 		const guildId = ticket.guildId;
 		const userId = req.user.id;
@@ -32,6 +35,14 @@ module.exports.get = fastify => ({
 		const send = (event, data) => {
 			if (!closed) res.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 		};
+
+		// a closed ticket has no live updates: say so, without replacing the user's stream on another ticket
+		if (!ticket.open) {
+			send('ready', { ticketId: ticket.id });
+			send('ticket-closed', { id: ticket.id });
+			res.raw.end();
+			return;
+		}
 
 		const events = getPortalEvents(client);
 		const streams = getPortalStreams(client);
@@ -127,7 +138,6 @@ module.exports.get = fastify => ({
 
 		req.raw.on('close', cleanup);
 		res.raw.on('close', cleanup);
-		if (!ticket.open) onClosed({ ticketId: ticket.id });
 	},
 	onRequest: [fastify.authenticate, fastify.isMember],
 });

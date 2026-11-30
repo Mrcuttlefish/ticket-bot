@@ -13,9 +13,16 @@ const {
 	schemas,
 } = require('../../../../../lib/validation');
 const { checkCategoryRefs } = require('../../../../../lib/category-refs');
-const { updateStaffRoles } = require('../../../../../lib/users');
+const {
+	updateCommandPermissions, updateStaffRoles,
+} = require('../../../../../lib/users');
 
 const MAX_SETTINGS_SIZE = 10 * 1024 * 1024; // 10 MiB
+// every ticket is a few queries in the transaction, so big imports get more time
+const TRANSACTION_TIMEOUT = 10 * 60_000;
+const TRANSACTION_TIME_PER_TICKET = 100;
+// open tickets whose channels aren't cached are fetched this many at a time
+const FETCH_CONCURRENCY = 10;
 const CATEGORY_ALLOW = ['ViewChannel', 'ReadMessageHistory', 'SendMessages', 'EmbedLinks', 'AttachFiles'];
 
 const { import: pool } = pools;
@@ -38,6 +45,21 @@ function inGuild(guild, channelId, types) {
 	if (!channelId) return false;
 	const channel = guild.channels.cache.get(channelId);
 	return Boolean(channel) && channel.guildId === guild.id && (!types || types.includes(channel.type));
+}
+
+/**
+ * Whether a ticket's channel is in this server. Archived threads (thread tickets nobody wrote in for a week) aren't
+ * cached, so a channel that isn't cached anywhere is fetched.
+ * @param {import('client')} client
+ * @param {import('discord.js').Guild} guild
+ * @param {string} channelId
+ * @returns {Promise<boolean>}
+ */
+async function isOwnChannel(client, guild, channelId) {
+	if (inGuild(guild, channelId)) return true;
+	if (client.channels.cache.has(channelId)) return false; // in another server
+	const channel = await client.channels.fetch(channelId).catch(() => null);
+	return channel?.guildId === guild.id;
 }
 
 /**
@@ -80,6 +102,21 @@ async function readImport({
 		}
 	}
 	if (Array.isArray(settings.autoTag)) settings.autoTag = settings.autoTag.filter(channelId => inGuild(guild, channelId));
+	// role limits on buttons with another server's roles would keep everyone without Manage Server from using them
+	if (settings.buttons) {
+		let dropped = 0;
+		for (const [name, button] of Object.entries(settings.buttons)) {
+			for (const list of ['allow', 'deny']) {
+				if (!button[list]) continue;
+				const roles = button[list].filter(roleId => guild.roles.cache.has(roleId));
+				dropped += button[list].length - roles.length;
+				if (roles.length) button[list] = roles;
+				else delete button[list];
+			}
+			if (Object.keys(button).length === 0) delete settings.buttons[name];
+		}
+		if (dropped > 0) userLog.warn(`Removed ${dropped} roles that aren't in this server from the buttons' role limits; check the limits in the settings`);
+	}
 	if (settings.webhookUrl) userLog.warn('The webhook secret (if there was one) must be set again');
 	settings.tags = settingsJSON.tags.map(raw => {
 		const tag = sanitize(raw, schemas.tag);
@@ -159,16 +196,20 @@ async function readImport({
 		lineNumber++;
 		if (!line.trim()) continue;
 		const n = lineNumber;
-		// do not await in the loop
+		// do not await in the loop; a failure is kept as a value (and thrown below), because a rejected promise
+		// would have no handler until the whole file has been read
 		ticketsPromises.push(
 			// queue() returns a thenable without catch()
-			Promise.resolve(pool.queue(worker => worker.importTicket(line, id, categoryMap, questionMap)))
-				.catch(error => {
-					throw new Error(`tickets.jsonl line ${n}: ${error.message ?? error}`);
-				}),
+			Promise.resolve(pool.queue(worker => worker.importTicket(line, id, categoryMap, questionMap))).then(
+				result => ({ result }),
+				error => ({ error: new Error(`tickets.jsonl line ${n}: ${error.message ?? error}`) }),
+			),
 		);
 	}
-	const allResolved = await Promise.all(ticketsPromises);
+	const settled = await Promise.all(ticketsPromises);
+	const failed = settled.find(ticket => ticket.error);
+	if (failed) throw failed.error;
+	const allResolved = settled.map(ticket => ticket.result);
 
 	const ticketIds = new Set();
 	const numbers = new Set();
@@ -195,13 +236,17 @@ async function readImport({
 	// point an open ticket at another server's channel, so a ticket only stays open if its channel is in this
 	// server; the rest are imported as closed tickets (their archives are kept).
 	const tickets = allResolved.filter(([ticket]) => !existing.has(ticket.id));
+	const open = tickets.filter(([ticket]) => ticket.open !== false);
 	let closedCount = 0;
-	for (const [ticket] of tickets) {
-		if (ticket.open === false) continue;
-		if (inGuild(guild, ticket.id)) continue;
-		ticket.open = false;
-		ticket.closedAt ??= new Date();
-		closedCount++;
+	for (let i = 0; i < open.length; i += FETCH_CONCURRENCY) {
+		const batch = open.slice(i, i + FETCH_CONCURRENCY);
+		const own = await Promise.all(batch.map(([ticket]) => isOwnChannel(client, guild, ticket.id)));
+		for (const [j, [ticket]] of batch.entries()) {
+			if (own[j]) continue;
+			ticket.open = false;
+			ticket.closedAt ??= new Date();
+			closedCount++;
+		}
 	}
 	if (closedCount > 0) userLog.warn(`Closed ${closedCount} open tickets whose channels aren't in this server`);
 	const importedIds = new Set(tickets.map(([ticket]) => ticket.id));
@@ -262,6 +307,32 @@ async function writeImport(tx, id, plan) {
 	if (messages.length > 0) await tx.archivedMessage.createMany({ data: messages });
 }
 
+/**
+ * Forget what the bot has cached about a server's data after an import replaced it.
+ * @param {import('client')} client
+ * @param {string} id the guild
+ * @param {object} plan the import (see readImport), with `before`: the server's categories and open tickets
+ */
+async function forgetCachedData(client, id, plan) {
+	// ticket numbers continue from the imported tickets' (a stale number would clash with an imported ticket)
+	delete client.tickets.$numbers[id];
+	const categoryIds = [
+		...(plan.before?.categories ?? []).map(category => category.id),
+		...plan.categories.map(category => category.newId),
+	];
+	for (const categoryId of categoryIds) {
+		delete client.tickets.$count.categories[categoryId]; // open tickets are counted again
+		await client.keyv.delete(`cache/category+guild+questions:${categoryId}`);
+	}
+	const ticketIds = [
+		...(plan.before?.tickets ?? []).map(ticket => ticket.id),
+		...plan.tickets.filter(([ticket]) => ticket.open !== false).map(([ticket]) => ticket.id),
+	];
+	for (const ticketId of ticketIds) await client.keyv.delete(`cache/ticket+category+feedback+guild:${ticketId}`);
+	await client.keyv.delete(`cache/guild-tags:${id}`);
+	await client.keyv.delete(`cache/stats/guild:${id}`);
+}
+
 // put would be better but forms can only get or post
 module.exports.post = fastify => ({
 	/**
@@ -305,6 +376,8 @@ module.exports.post = fastify => ({
 			},
 		};
 
+		// once the transaction has committed, the server's data has been replaced, whatever happens afterwards
+		let committed = false;
 		try {
 		// comment needs to be less than 512B
 			const zip = await unzipper.Open.file(zFile.filepath, { tailSize: 512 });
@@ -355,11 +428,25 @@ module.exports.post = fastify => ({
 					userLog.info(`Created a Discord category for "${category.data.name}"`);
 				}
 
+				// what's cached about the old data, to forget once it's replaced
+				const before = await client.prisma.guild.findUnique({
+					select: {
+						categories: { select: { id: true } },
+						tickets: {
+							select: { id: true },
+							where: { open: true },
+						},
+					},
+					where: { id },
+				});
+
 				userLog.info('Replacing the server\'s data');
 				await client.prisma.$transaction(tx => writeImport(tx, id, plan), {
 					maxWait: 10_000,
-					timeout: 10 * 60_000,
+					timeout: TRANSACTION_TIMEOUT + plan.tickets.length * TRANSACTION_TIME_PER_TICKET,
 				});
+				committed = true;
+				plan.before = before;
 			} catch (error) {
 				for (const channel of createdChannels) await channel.delete?.().catch(() => {});
 				throw Object.assign(error, { rolledBack: true });
@@ -369,17 +456,24 @@ module.exports.post = fastify => ({
 			}
 			userLog.success(`Imported general settings, ${plan.settings.tags.length} tags, ${plan.categories.length} categories and ${plan.tickets.length} tickets`);
 
-			// the old categories (and their staff roles) are gone
-			await updateStaffRoles(guild);
-			await client.keyv.delete(`cache/stats/guild:${id}`);
+			// the old categories (and their staff roles), tags and tickets are gone
+			const staffRoles = await updateStaffRoles(guild);
+			if (req.user.accessToken) {
+				await updateCommandPermissions(guild, req.user.accessToken, staffRoles).catch(error => client.log.warn(error));
+			}
+			await forgetCachedData(client, id, plan);
 			userLog.success('(DONE) All data has been imported');
 
 		} catch (error) {
 			client.log.error(error);
 			userLog.error(error.message ?? String(error));
-			userLog.error(error.rolledBack
-				? 'The import was rolled back. Nothing was changed.'
-				: 'The file was not imported. Nothing was changed.');
+			if (committed) {
+				userLog.error('The data has been imported, but the bot couldn\'t refresh everything it had cached. Restart the bot if anything is out of date.');
+			} else {
+				userLog.error(error.rolledBack
+					? 'The import was rolled back. Nothing was changed.'
+					: 'The file was not imported. Nothing was changed.');
+			}
 		} finally {
 			res.raw.end();
 		}

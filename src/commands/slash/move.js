@@ -180,7 +180,9 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 				release ||
 				JSON.stringify(newCategory.staffRoles) !== JSON.stringify(ticket.category.staffRoles) ||
 				newCategory.channelName !== ticket.category.channelName ||
-				newCategory.discordCategory !== ticket.category.discordCategory
+				newCategory.discordCategory !== ticket.category.discordCategory ||
+				// a claimed ticket is hidden from staff in one category but not in the other
+				(ticket.claimedById && (newCategory.claimHide !== false) !== (ticket.category.claimHide !== false))
 			) {
 				const allow = ['ViewChannel', 'ReadMessageHistory', 'SendMessages', 'EmbedLinks', 'AttachFiles'];
 				const channelName = formatChannelName(newCategory.channelName, {

@@ -112,6 +112,16 @@ module.exports.get = fastify => ({
 			// import to those who can use them (see the isOwner hook)
 			canManageData: client.supers.includes(req.user.id) || guild?.ownerId === req.user.id,
 			ownerId: guild?.ownerId ?? null,
+			// dashboard roles are for settings only: no ticket statistics (see users.js hasDashboardRole)
+			stats: req.viaDashboardRole
+				? {
+					categories: cached.stats.categories.map(category => ({
+						id: category.id,
+						name: category.name,
+					})),
+					tags: cached.stats.tags,
+				}
+				: cached.stats,
 			// signed in with a dashboard role rather than Manage Server: no resetting or changing dashboard roles
 			viaDashboardRole: req.viaDashboardRole === true,
 		};
