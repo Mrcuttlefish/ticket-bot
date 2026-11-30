@@ -72,6 +72,7 @@
 - ⏱️ **Statistics** - analyse your staff members' performance
 - 🪓 **Battle-tested** - trusted by thousands of servers, with over [half a million tickets](https://stats.discordtickets.app/) created since 2019
 - 🐳 [**Docker**](https://discordtickets.app/self-hosting/installation/docker/) - reliable and quick deployment with Docker
+- 🦭 **Podman** - the same image and [`docker-compose.yml`](docker-compose.yml) work with Podman, rootful or rootless (build with `podman build --format docker` to keep the healthcheck)
 
 [*...and more!*](https://discordtickets.app/features/)
 

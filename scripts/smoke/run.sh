@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Runs a built bot image against a fake Discord and loads its dashboard in headless Chromium.
 # Usage: scripts/smoke/run.sh [image]   (default ticket-bot:smoke)
-# Needs docker, openssl, node, the repo's node_modules (for ws) and playwright with Chromium.
-# SMOKE_EXTRA_CA adds a CA for the bot to trust; SMOKE_DOCKER_ARGS adds arguments to the bot's `docker run` (e.g. a proxy for Prisma's download).
+# Needs docker or podman, openssl, node, the repo's node_modules (for ws) and playwright with Chromium.
+# SMOKE_ENGINE picks the container engine: docker (default) or podman (rootful or rootless).
+# SMOKE_EXTRA_CA adds a CA for the bot to trust; SMOKE_DOCKER_ARGS adds arguments to the bot's `run` (e.g. a proxy for Prisma's download).
+# Besides the dashboard, it checks that the image's healthcheck passes and that the bot stops cleanly on SIGTERM.
 set -euo pipefail
 
 IMAGE="${1:-ticket-bot:smoke}"
+ENGINE="${SMOKE_ENGINE:-docker}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 PORT="${SMOKE_PORT:-8169}"
@@ -15,14 +18,16 @@ BOT="ticket-smoke-bot-$$"
 cleanup() {
 	status=$?
 	if [ "$status" -ne 0 ]; then
-		echo "::group::bot logs"; docker logs "$BOT" 2>&1 | tail -200 || true; echo "::endgroup::"
-		echo "::group::fake Discord logs"; docker logs "$FAKE" 2>&1 | tail -200 || true; echo "::endgroup::"
+		echo "::group::bot logs"; "$ENGINE" logs "$BOT" 2>&1 | tail -200 || true; echo "::endgroup::"
+		echo "::group::fake Discord logs"; "$ENGINE" logs "$FAKE" 2>&1 | tail -200 || true; echo "::endgroup::"
 	fi
-	docker rm -f "$BOT" "$FAKE" >/dev/null 2>&1 || true
+	"$ENGINE" rm -f "$BOT" "$FAKE" >/dev/null 2>&1 || true
 	rm -rf "$TMP"
 	exit "$status"
 }
 trap cleanup EXIT
+
+"$ENGINE" --version
 
 # a CA the bot trusts, and a certificate for the Discord hosts
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=smoke CA' \
@@ -34,14 +39,16 @@ openssl x509 -req -in "$TMP/cert.csr" -CA "$TMP/ca.pem" -CAkey "$TMP/ca.key" -CA
 	-days 1 -extfile "$TMP/ext" -out "$TMP/cert.pem" 2>/dev/null
 # the bot trusts the fake's CA, plus SMOKE_EXTRA_CA if set (e.g. a proxy's CA)
 cat "$TMP/ca.pem" ${SMOKE_EXTRA_CA:+"$SMOKE_EXTRA_CA"} > "$TMP/trust.pem"
+chmod 755 "$TMP"
 chmod 644 "$TMP"/*.pem
 
-docker run -d --name "$FAKE" -p 127.0.0.1:443:443 \
+# fully qualified image names: Podman doesn't guess a registry for short names
+"$ENGINE" run -d --name "$FAKE" -p 127.0.0.1:443:443 \
 	-v "$ROOT/scripts/smoke:/smoke:ro" -v "$ROOT/node_modules:/node_modules:ro" -v "$TMP:/certs:ro" \
-	"${SMOKE_NODE_IMAGE:-node:22-alpine}" node /smoke/fake-discord.js /certs/cert.pem /certs/key.pem >/dev/null
+	"${SMOKE_NODE_IMAGE:-docker.io/library/node:22-alpine}" node /smoke/fake-discord.js /certs/cert.pem /certs/key.pem >/dev/null
 
 # shellcheck disable=SC2086
-docker run -d --name "$BOT" --network host \
+"$ENGINE" run -d --name "$BOT" --network host \
 	--add-host discord.com:127.0.0.1 --add-host discordapp.com:127.0.0.1 \
 	--add-host gateway.discord.gg:127.0.0.1 --add-host cdn.discordapp.com:127.0.0.1 \
 	-v "$TMP/trust.pem:/smoke-ca.pem:ro" -e NODE_EXTRA_CA_CERTS=/smoke-ca.pem \
@@ -53,10 +60,40 @@ docker run -d --name "$BOT" --network host \
 echo "Waiting for the bot to log in to the fake Discord and start its web server..."
 for _ in $(seq 1 90); do
 	if curl -fs "http://127.0.0.1:$PORT/status" >/dev/null; then break; fi
-	if [ "$(docker inspect -f '{{.State.Running}}' "$BOT")" != true ]; then echo "The bot stopped"; exit 1; fi
+	if [ "$("$ENGINE" inspect -f '{{.State.Running}}' "$BOT")" != true ]; then echo "The bot stopped"; exit 1; fi
 	sleep 2
 done
 curl -fs "http://127.0.0.1:$PORT/status" >/dev/null || { echo "The web server didn't start"; exit 1; }
-docker logs "$BOT" 2>&1 | grep -E 'Discord Tickets v|Connected to Discord' || true
+"$ENGINE" logs "$BOT" 2>&1 | grep -E 'Discord Tickets v|Connected to Discord' || true
 
 node "$ROOT/scripts/smoke/dashboard.cjs" "http://127.0.0.1:$PORT"
+
+# The image's HEALTHCHECK must survive the build and run. Podman drops it from OCI-format images
+# (build with `--format docker`), and without systemd it doesn't run checks on a timer, so run one now.
+echo "Checking the image's healthcheck..."
+if [ "$ENGINE" = podman ]; then
+	"$ENGINE" healthcheck run "$BOT" || { echo "The healthcheck failed or the image has none"; exit 1; }
+else
+	for _ in $(seq 1 30); do
+		health="$("$ENGINE" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$BOT")"
+		if [ "$health" = healthy ] || [ "$health" = none ] || [ "$health" = unhealthy ]; then break; fi
+		sleep 2
+	done
+	[ "$health" = healthy ] || { echo "Health status: $health"; exit 1; }
+fi
+echo "Healthcheck passed"
+
+# `stop` sends SIGTERM and waits 10 s before killing the container. Node must get the signal (the start
+# script execs it) and exit by itself, with status 0.
+echo "Stopping the bot..."
+start=$(date +%s)
+"$ENGINE" stop -t 10 "$BOT" >/dev/null
+took=$(( $(date +%s) - start ))
+code="$("$ENGINE" inspect -f '{{.State.ExitCode}}' "$BOT")"
+echo "Stopped in ${took}s with exit code $code"
+if [ "$took" -ge 9 ] || [ "$code" != 0 ]; then
+	echo "The bot didn't shut down on SIGTERM (it was killed after the timeout)"
+	exit 1
+fi
+"$ENGINE" logs "$BOT" 2>&1 | grep -q 'Received SIGTERM' || { echo "The bot never logged SIGTERM"; exit 1; }
+echo "Smoke test passed"

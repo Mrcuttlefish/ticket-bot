@@ -1,9 +1,10 @@
 name: Dashboard smoke test
 
-# Builds the Docker image, runs it against a fake Discord (scripts/smoke/fake-discord.js) and
+# Builds the image, runs it against a fake Discord (scripts/smoke/fake-discord.js) and
 # loads every dashboard page in headless Chromium with the headers and CSP the bot sends.
 # Fails on any page error, console error, CSP report, failed request or a page stuck on
-# its loading spinner.
+# its loading spinner, if the image's healthcheck fails, or if the bot doesn't stop cleanly
+# on SIGTERM. It runs once with Docker and once with rootless Podman.
 
 on:
   push:
@@ -32,3 +33,26 @@ jobs:
           npx -y playwright@1.63.0 install --with-deps chromium
       - name: Run the image and load the dashboard
         run: NODE_PATH="$(npm root -g)" scripts/smoke/run.sh ticket-bot:smoke
+
+  podman:
+    name: built image works with rootless Podman
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install Podman
+        run: podman --version || { sudo apt-get update && sudo apt-get install -y podman; }
+      # Docker format, because Podman drops the HEALTHCHECK from OCI-format images
+      - run: podman build --format docker -t localhost/ticket-bot:smoke .
+      - name: Install Playwright and Chromium
+        run: |
+          npm install -g playwright@1.63.0
+          npx -y playwright@1.63.0 install --with-deps chromium
+      # rootless Podman can only publish the fake Discord on port 443 with this
+      - run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+      - name: Run the image with rootless Podman and load the dashboard
+        run: SMOKE_ENGINE=podman NODE_PATH="$(npm root -g)" scripts/smoke/run.sh localhost/ticket-bot:smoke

@@ -21,4 +21,6 @@ node "$base_dir/$script"
 
 echo "Starting..."
 script=src/
-node "$base_dir/$script"
+# exec, so node replaces this shell: `docker stop` and `podman stop` send SIGTERM to the container's main
+# process, and a shell (PID 1) would ignore it, leaving the bot to be killed after the stop timeout
+exec node "$base_dir/$script"

@@ -2,12 +2,13 @@
 # You should read this compose file IN FULL before deploying!
 # Not setting environment variables properly could cause performance/stability issues or severe security vulnerabilities!
 # Read https://discordtickets.app/self-hosting/configuration so that you know what everything means! It's worth it!
-
-version: "3.9"
+#
+# Works with `docker compose` and with Podman (`podman compose` or `podman-compose`, rootful or rootless).
+# Image names are fully qualified because Podman doesn't guess a registry for short names.
 
 services:
   mysql:
-    image: mysql:8
+    image: docker.io/library/mysql:8
     restart: unless-stopped
     hostname: mysql
     networks:
@@ -19,9 +20,21 @@ services:
       MYSQL_PASSWORD: insecure # change this to a secure password
       MYSQL_ROOT_PASSWORD: insecure # change this to a (different) secure password
       MYSQL_USER: tickets
+    healthcheck:
+      # TCP, not the socket: MySQL only listens on TCP once its first-run setup has finished
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   bot:
-    image: eartharoid/discord-tickets:4.0
+    # Builds this repository. To use a release image instead (e.g. one loaded with `docker load` or
+    # `podman load`), set TICKETS_IMAGE to its name, e.g. TICKETS_IMAGE=localhost/ticket-bot:5.0.4
+    build: .
+    image: ${TICKETS_IMAGE:-localhost/discord-tickets:latest}
+    # not `condition: service_healthy`: Podman only runs healthchecks with systemd, so without it (e.g. on Alpine,
+    # WSL or in a `su` session) the bot would never start. The bot waits up to 2 minutes for the database instead.
     depends_on:
       - mysql
     restart: unless-stopped
@@ -29,13 +42,25 @@ services:
     networks:
       - discord-tickets
     ports:
+      # if you use a reverse proxy (recommended, so the dashboard is served over HTTPS), publish the port on
+      # localhost only: "127.0.0.1:8169:8169"
       - 8169:8169
     volumes:
+      # a named volume works with rootless Podman too; if you use a host directory instead, add `:U` with Podman
+      # (or `:Z,U` with SELinux), or make it writable by the container's user (UID 1001)
       - tickets-bot:/home/container/user
-      - /etc/timezone:/etc/timezone:ro
+      # the host's time zone, for the bot's logs (or set TZ below instead). /etc/timezone isn't mounted: it doesn't
+      # exist on Fedora or RHEL, where Podman refuses to start the container (and Docker creates a directory there)
       - /etc/localtime:/etc/localtime:ro
     tty: true
     stdin_open: true
+    # The image has the same healthcheck, but Podman ignores healthchecks in OCI-format images, so it's here too
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.HTTP_PORT+'/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     # Please refer to the documentation:
     # https://discordtickets.app/self-hosting/configuration/#environment-variables
     environment:
@@ -56,9 +81,10 @@ services:
       PUBLIC_BOT: "false"
       PUBLISH_COMMANDS: "false"
       SUPER: 319467558166069248 # comma-separated list of discord user IDs with superuser access to change bot settings for all guilds the bot is in, regardless of the users permissions
+      # TZ: Europe/London # the bot's time zone for its logs, if you don't mount /etc/localtime
       WEBHOOKS_ALLOW_PRIVATE: "false" # set to true to allow webhooks to private addresses and plain HTTP (only if you trust every server admin)
       # IMPORTANT: You should read https://discordtickets.app/self-hosting/configuration/#super before continuing!
-      
+
 networks:
   discord-tickets:
 

@@ -17,7 +17,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts --no-audit --no-fund
+      - uses: oven-sh/setup-bun@v2
+      # the locked versions, which the image is built with too (npm would install the newest versions package.json
+      # allows, so tests could pass or fail on dependencies that never ship)
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx prisma generate --schema db/sqlite/schema.prisma
       - run: npx eslint src scripts test
       # fails if line, branch or function coverage of the files the tests load drops below the thresholds
@@ -62,7 +65,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts --no-audit --no-fund
+      - uses: oven-sh/setup-bun@v2
+      # the locked versions, which the image is built with too (npm would install the newest versions package.json
+      # allows, so tests could pass or fail on dependencies that never ship)
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx prisma generate --schema db/${{ matrix.provider }}/schema.prisma
       # every migration applies to an empty database and matches the schema
       - run: npx prisma migrate deploy --schema db/${{ matrix.provider }}/schema.prisma
@@ -79,6 +85,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts --no-audit --no-fund
+      - uses: oven-sh/setup-bun@v2
+      # the locked versions, which the image is built with too (npm would install the newest versions package.json
+      # allows, so tests could pass or fail on dependencies that never ship)
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx prisma migrate deploy --schema db/sqlite/schema.prisma
       - run: npx prisma migrate diff --from-url "$DB_CONNECTION_URL" --to-schema-datamodel db/sqlite/schema.prisma --exit-code
