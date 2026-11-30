@@ -90,9 +90,9 @@
         },
         {
             "name": "Owner IDs",
-            "description": "Comma-separated list of the bot owners' Discord IDs. The default is that of the bot developer and is recommended to leave in if you want them to be able to debug issues for you.",
+            "description": "Comma-separated Discord user IDs of superusers, who count as staff and rank above the owner in every server the bot is in: they can read every ticket, export or replace a server's data, and change its settings. Leave it empty unless you need it.",
             "env_variable": "SUPER",
-            "default_value": "319467558166069248",
+            "default_value": "",
             "user_viewable": true,
             "user_editable": true,
             "rules": [

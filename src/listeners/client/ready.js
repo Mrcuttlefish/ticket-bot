@@ -12,6 +12,7 @@ const handleStaleTickets = require('../../lib/stale');
 const { runAutomations } = require('../../lib/automations');
 const { deleteExpiredChannels } = require('../../lib/tickets/closed');
 const { syncIcons } = require('../../lib/icons');
+const { warnAboutSupers } = require('../../lib/supers');
 
 module.exports = class extends Listener {
 	constructor(client, options) {
@@ -33,6 +34,9 @@ module.exports = class extends Listener {
 		client.log.success('Connected to Discord as "%s" over %d shards', client.user.tag, client.ws.shards.size);
 
 		await client.initAfterLogin();
+
+		// superusers rank above every server's owner, so name them (the old default was upstream's developer)
+		warnAboutSupers(client).catch(error => client.log.error(error));
 
 		// fill cache
 		await sync(client);

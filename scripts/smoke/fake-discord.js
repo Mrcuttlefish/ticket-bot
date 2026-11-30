@@ -14,7 +14,7 @@ const USER = {
 	avatar: null,
 	discriminator: '0',
 	global_name: 'Smoke Admin',
-	id: '319467558166069248',
+	id: '100000000000000002',
 	locale: 'en-GB',
 	username: 'smoke-admin',
 };
@@ -113,6 +113,7 @@ const routes = {
 	[`GET /api/v10/guilds/${GUILD_ID}/roles`]: guild.roles,
 	'GET /api/oauth2/@me': { scopes: ['applications.commands.permissions.update', 'guilds', 'identify'] },
 	'GET /api/users/@me': USER,
+	[`GET /api/users/${USER.id}`]: USER,
 	'GET /api/users/@me/guilds': [{
 		features: [],
 		icon: null,

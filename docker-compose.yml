@@ -80,7 +80,9 @@ services:
       OVERRIDE_ARCHIVE: null
       PUBLIC_BOT: "false"
       PUBLISH_COMMANDS: "false"
-      SUPER: 319467558166069248 # comma-separated list of discord user IDs with superuser access to change bot settings for all guilds the bot is in, regardless of the users permissions
+      # comma-separated Discord user IDs of superusers, who count as staff and rank above the owner in every server the
+      # bot is in: they can read every ticket, export or replace a server's data, and change its settings
+      SUPER: ""
       # TZ: Europe/London # the bot's time zone for its logs, if you don't mount /etc/localtime
       WEBHOOKS_ALLOW_PRIVATE: "false" # set to true to allow webhooks to private addresses and plain HTTP (only if you trust every server admin)
       # IMPORTANT: You should read https://discordtickets.app/self-hosting/configuration/#super before continuing!
