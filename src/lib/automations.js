@@ -85,7 +85,8 @@ async function runAutomations(client, now = Date.now()) {
 		try {
 			// archived thread tickets aren't cached
 			const channel = client.channels.cache.get(ticket.id) ?? await client.channels.fetch(ticket.id).catch(() => null);
-			if (!channel) continue;
+			// a channel in another server isn't this ticket's (a ticket's ID is its channel's ID)
+			if (!channel || channel.guildId !== ticket.guildId) continue;
 			let closed = false;
 			for (const rule of due) {
 				if (rule.action === 'CLOSE') {

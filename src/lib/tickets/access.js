@@ -89,14 +89,27 @@ async function createThreadTicket({
 	return thread;
 }
 
+// threads whose members have been fetched (a thread that's uncached and cached again is a new object)
+const fetchedThreads = new WeakSet();
+
 /**
  * The members who can see a ticket. A channel's `members` is a collection of guild members, but a thread's is a
- * manager of thread members (which can't be iterated).
+ * manager of thread members (which can't be iterated). discord.js only caches the thread members it gets events
+ * about, so after a restart (or before the events for members added by a role mention arrive) the cache holds
+ * little more than the bot. A thread's members are fetched once; THREAD_MEMBERS_UPDATE events keep them up to date.
  * @param {import('discord.js').GuildTextBasedChannel} channel
- * @returns {import('discord.js').GuildMember[]}
+ * @returns {Promise<import('discord.js').GuildMember[]>}
  */
-function ticketMembers(channel) {
+async function ticketMembers(channel) {
 	if (isThreadTicket(channel)) {
+		if (!fetchedThreads.has(channel) && channel.members?.fetch) {
+			try {
+				await channel.members.fetch({ withMember: true });
+				fetchedThreads.add(channel);
+			} catch {
+				// use the cache
+			}
+		}
 		return [...(channel.members?.cache?.values() ?? [])].map(member => member.guildMember).filter(Boolean);
 	}
 	return [...(channel.members?.values() ?? [])];

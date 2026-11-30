@@ -326,7 +326,8 @@ function makeGuild(client, {
 			fetch: async userId => {
 				if (userId === undefined) return guild.members.cache;
 				const member = guild.members.cache.get(userId?.id ?? userId);
-				if (!member) throw new Error('Unknown Member');
+				// like discord.js's DiscordAPIError for a user who isn't in the server
+				if (!member) throw Object.assign(new Error('Unknown Member'), { code: 10007 });
 				return member;
 			},
 		},

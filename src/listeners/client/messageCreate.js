@@ -19,7 +19,7 @@ const {
 	isRelay, isWebReply, relayMessage, shouldRelay,
 } = require('../../lib/tickets/anonymous');
 const { resolveCategorySettings } = require('../../lib/tickets/options');
-const { compileTagPattern } = require('../../lib/security');
+const { matchTagPatterns } = require('../../lib/security');
 const {
 	fillTagPlaceholders, getGuildTags,
 } = require('../../lib/tags');
@@ -236,7 +236,8 @@ module.exports = class extends Listener {
 						// who should reply next, for automations (lib/automations.js)
 						waitingOn: staff && message.author.id !== ticket.createdById ? 'CREATOR' : 'STAFF',
 					};
-					if (ticket.firstResponseAt === null && staff) data.firstResponseAt = new Date();
+					// a staff member's first message in a ticket they opened isn't a response
+					if (ticket.firstResponseAt === null && staff && message.author.id !== ticket.createdById) data.firstResponseAt = new Date();
 
 					handleGhostPing(client, message, ticket, settings, staff).catch(client.log.error);
 					if (shouldRelay({
@@ -272,22 +273,25 @@ module.exports = class extends Listener {
 					!await isStaff(message.channel.guild, message.author.id)
 				) {
 					const key = `offline/${message.channel.id}`;
-					let online = 0;
-					for (const member of ticketMembers(message.channel)) {
-						if (member.user.bot) continue;
-						if (!await isStaff(message.channel.guild, member.id)) continue;
-						if (member.presence && member.presence.status !== 'offline') online++;
-					}
-					if (online === 0 && ! await client.keyv.has(key)) {
-						await message.channel.send({
-							embeds: [
-								new EmbedBuilder()
-									.setColor(settings.primaryColour)
-									.setTitle(getMessage('ticket.offline.title'))
-									.setDescription(getMessage('ticket.offline.description')),
-							],
-						});
-						client.keyv.set(key, Date.now(), ms('1h'));
+					// the notice is sent at most once an hour, so staff are only counted when it could be sent
+					if (!await client.keyv.has(key)) {
+						let online = 0;
+						for (const member of await ticketMembers(message.channel)) {
+							if (member.user.bot) continue;
+							if (!await isStaff(message.channel.guild, member.id)) continue;
+							if (member.presence && member.presence.status !== 'offline') online++;
+						}
+						if (online === 0) {
+							await message.channel.send({
+								embeds: [
+									new EmbedBuilder()
+										.setColor(settings.primaryColour)
+										.setTitle(getMessage('ticket.offline.title'))
+										.setDescription(getMessage('ticket.offline.description')),
+								],
+							});
+							client.keyv.set(key, Date.now(), ms('1h'));
+						}
 					}
 				}
 			}
@@ -304,8 +308,10 @@ module.exports = class extends Listener {
 			) {
 				const tags = await getGuildTags(client, message.guild.id);
 
-				// patterns are validated when saved, but older ones may be invalid or unsafe; compileTagPattern skips those
-				const tag = tags.find(tag => compileTagPattern(tag)?.test(message.content));
+				// patterns are validated when saved, but older ones may be invalid or unsafe; matchTagPatterns skips those,
+				// and limits how long all of them can take on one message
+				const [index] = matchTagPatterns(tags, message.content, { first: true });
+				const tag = tags[index];
 				if (tag) {
 					const response = {
 						allowedMentions: {
