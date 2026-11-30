@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-	DESTINATIONS, changedDestinations,
+	DESTINATIONS, changedDestinations, changedTicketAccess,
 } = require('../../src/lib/dashboard-roles');
 
 const saved = {
@@ -54,4 +54,58 @@ test('every change counts, including turning something off', () => {
 		changedDestinations(Object.fromEntries(DESTINATIONS.map(field => [field, field === 'logExclude' ? ['admin'] : 'x'])), {}).sort(),
 		[...DESTINATIONS].sort(),
 	);
+});
+
+const thread = {
+	channelType: 'THREAD',
+	pingRoleRules: [{
+		ping: ['333333333333333333'],
+		roles: ['444444444444444444', '555555555555555555'],
+	}],
+	pingRoles: ['333333333333333333', '999999999999999999'],
+	threadParent: '111111111111111111',
+};
+// 999… was deleted from the server
+const hasRole = id => id !== '999999999999999999';
+
+test('ping roles, ping rules, the ticket type and the thread channel: the same values don\'t count', () => {
+	assert.deepEqual(changedTicketAccess({ description: 'Changed' }, thread, hasRole), []);
+	assert.deepEqual(changedTicketAccess({
+		channelType: 'THREAD',
+		pingRoleRules: [{
+			ping: ['333333333333333333'],
+			roles: ['555555555555555555', '444444444444444444'],
+		}],
+		// checkCategoryRefs has already dropped the deleted role from the update
+		pingRoles: ['333333333333333333'],
+		threadParent: '111111111111111111',
+	}, thread, hasRole), []);
+	// a new category with the defaults
+	assert.deepEqual(changedTicketAccess({
+		channelType: 'CHANNEL',
+		pingRoleRules: [],
+		pingRoles: [],
+		threadParent: null,
+	}, null, hasRole), []);
+});
+
+test('ping roles, ping rules, the ticket type and the thread channel: every change counts', () => {
+	assert.deepEqual(changedTicketAccess({ channelType: 'CHANNEL' }, thread, hasRole), ['channelType']);
+	assert.deepEqual(changedTicketAccess({ pingRoleRules: [] }, thread, hasRole), ['pingRoleRules']);
+	assert.deepEqual(changedTicketAccess({
+		pingRoleRules: [{
+			ping: ['333333333333333333', '666666666666666666'],
+			roles: ['444444444444444444', '555555555555555555'],
+		}],
+	}, thread, hasRole), ['pingRoleRules']);
+	assert.deepEqual(changedTicketAccess({ pingRoles: ['333333333333333333', '666666666666666666'] }, thread, hasRole), ['pingRoles']);
+	assert.deepEqual(changedTicketAccess({ pingRoles: [] }, thread, hasRole), ['pingRoles'], 'removing one');
+	assert.deepEqual(changedTicketAccess({ threadParent: '222222222222222222' }, thread, hasRole), ['threadParent']);
+	assert.deepEqual(changedTicketAccess({ threadParent: null }, thread, hasRole), ['threadParent']);
+	// a new category that pings someone or makes thread tickets
+	assert.deepEqual(changedTicketAccess({ pingRoles: ['333333333333333333'] }, null, hasRole), ['pingRoles']);
+	assert.deepEqual(changedTicketAccess({
+		channelType: 'THREAD',
+		threadParent: '111111111111111111',
+	}, null, hasRole), ['channelType', 'threadParent']);
 });
