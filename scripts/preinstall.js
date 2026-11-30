@@ -30,7 +30,8 @@ const env = {
 	OVERRIDE_ARCHIVE: '',
 	PUBLIC_BOT: false,
 	PUBLISH_COMMANDS: false,
-	SUPER: '319467558166069248',
+	// superusers rank above the owner in every server the bot is in, so there are none unless you add them
+	SUPER: '',
 };
 
 // check ENCRYPTION_KEY because we don't want to force use of the .env file

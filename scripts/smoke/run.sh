@@ -14,6 +14,7 @@ TMP="$(mktemp -d)"
 PORT="${SMOKE_PORT:-8169}"
 FAKE="ticket-smoke-discord-$$"
 BOT="ticket-smoke-bot-$$"
+SMOKE_USER=100000000000000002 # the fake Discord's user (fake-discord.js), made a superuser below
 
 cleanup() {
 	status=$?
@@ -54,7 +55,7 @@ chmod 644 "$TMP"/*.pem
 	-v "$TMP/trust.pem:/smoke-ca.pem:ro" -e NODE_EXTRA_CA_CERTS=/smoke-ca.pem \
 	-e DB_PROVIDER=sqlite -e DISCORD_SECRET=smoke -e DISCORD_TOKEN=smoke.token.value \
 	-e ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef \
-	-e HTTP_EXTERNAL="http://127.0.0.1:$PORT" -e HTTP_PORT="$PORT" -e SUPER=319467558166069248 \
+	-e HTTP_EXTERNAL="http://127.0.0.1:$PORT" -e HTTP_PORT="$PORT" -e SUPER="$SMOKE_USER" \
 	${SMOKE_DOCKER_ARGS:-} "$IMAGE" >/dev/null
 
 echo "Waiting for the bot to log in to the fake Discord and start its web server..."
@@ -67,6 +68,17 @@ curl -fs "http://127.0.0.1:$PORT/status" >/dev/null || { echo "The web server di
 "$ENGINE" logs "$BOT" 2>&1 | grep -E 'Discord Tickets v|Connected to Discord' || true
 
 node "$ROOT/scripts/smoke/dashboard.cjs" "http://127.0.0.1:$PORT"
+
+# superusers rank above every server's owner, so the bot names them when it starts
+# (the log is read from a file: with pipefail, `logs | grep -q` fails when grep stops reading before the end)
+named="SUPER makes smoke-admin ($SMOKE_USER) a superuser"
+for _ in $(seq 1 15); do
+	"$ENGINE" logs "$BOT" > "$TMP/bot.log" 2>&1 || true
+	grep -qF "$named" "$TMP/bot.log" && break
+	sleep 1
+done
+grep -qF "$named" "$TMP/bot.log" || { echo "The bot didn't name its superuser"; exit 1; }
+echo "The bot named its superuser"
 
 # The image's HEALTHCHECK must survive the build and run. Podman drops it from OCI-format images
 # (build with `--format docker`), and without systemd it doesn't run checks on a timer, so run one now.
