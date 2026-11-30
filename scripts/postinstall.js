@@ -64,7 +64,26 @@ if (provider === 'sqlite' && !process.env.DB_CONNECTION_URL) {
 	log(`set DB_CONNECTION_URL=${process.env.DB_CONNECTION_URL}`);
 }
 
+// Prisma's errors for a database server it can't reach, that timed out, or that closed the connection
+const UNREACHABLE = /\bP10(01|02|17)\b/;
+const DB_WAIT = 120_000;
+
+// The database can still be starting when the bot does, e.g. on MySQL's first run with Docker Compose or Podman
+// (which only runs healthchecks with systemd, so the bot can't rely on a compose file waiting for the database).
+async function migrate() {
+	const deadline = Date.now() + DB_WAIT;
+	for (;;) {
+		try {
+			return await npx('prisma migrate deploy');
+		} catch (error) {
+			if (!UNREACHABLE.test(`${error.stdout}${error.stderr}`) || Date.now() >= deadline) throw error;
+			log('the database isn\'t reachable yet, trying again in 3 seconds');
+			await new Promise(done => setTimeout(done, 3_000));
+		}
+	}
+}
+
 (async () => {
 	await npx('prisma generate');
-	await npx('prisma migrate deploy');
+	await migrate();
 })();
