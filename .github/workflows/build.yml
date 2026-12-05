@@ -1,0 +1,99 @@
+name: Build
+
+# Builds the bot's container image for amd64 and arm64 (each on its own native runner), runs the dashboard smoke
+# test on it (scripts/smoke/run.sh: the image against a fake Discord, every dashboard page in Chromium, healthcheck
+# and clean SIGTERM stop), and uploads the image as a downloadable Docker-format tarball with its SHA-256.
+# Nothing is pushed to a registry and no release is made: download the artifact from the run's Summary page and
+#   gunzip -c ticket-bot-<version>-<arch>.tar.gz | docker load     (or podman load)
+# The tarball is Docker format, so Podman keeps the image's HEALTHCHECK.
+# Run it by hand from the Actions tab ("Run workflow"); it also runs on pull requests, pushes to main and v* tags.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: build and smoke test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      # a tag build is named after the tag (v5.0.4 -> 5.0.4), anything else after the commit
+      - name: Work out the version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version="sha-${GITHUB_SHA::7}"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=ticket-bot-$version-${{ matrix.arch }}.tar" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      # the docker exporter writes a Docker-format archive (not OCI), which Docker and Podman both load
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          tags: ticket-bot:${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          outputs: type=docker,dest=${{ runner.temp }}/${{ steps.version.outputs.file }}
+          cache-from: type=gha,scope=build-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=build-${{ matrix.arch }}
+
+      - run: docker load -i "$RUNNER_TEMP/${{ steps.version.outputs.file }}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the fake Discord uses the ws package from the repo's dependencies
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install Playwright and Chromium
+        run: |
+          npm install -g playwright@1.63.0
+          npx -y playwright@1.63.0 install --with-deps chromium
+      - name: Run the image and load the dashboard
+        run: NODE_PATH="$(npm root -g)" scripts/smoke/run.sh "ticket-bot:${{ steps.version.outputs.version }}"
+
+      - name: Compress the image and write its checksum
+        if: github.event_name != 'pull_request'
+        working-directory: ${{ runner.temp }}
+        run: |
+          gzip -9 "${{ steps.version.outputs.file }}"
+          sha256sum "${{ steps.version.outputs.file }}.gz" > "${{ steps.version.outputs.file }}.gz.sha256"
+          cat "${{ steps.version.outputs.file }}.gz.sha256"
+
+      # pull requests only build and test; pushes, tags and manual runs keep the image for download
+      - name: Upload the image
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticket-bot-${{ steps.version.outputs.version }}-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/${{ steps.version.outputs.file }}.gz
+            ${{ runner.temp }}/${{ steps.version.outputs.file }}.gz.sha256
+          compression-level: 0
+          retention-days: ${{ github.ref_type == 'tag' && 90 || 30 }}
+          if-no-files-found: error
