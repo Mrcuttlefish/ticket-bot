@@ -4,7 +4,8 @@ name: Dashboard smoke test
 # loads every dashboard page in headless Chromium with the headers and CSP the bot sends.
 # Fails on any page error, console error, CSP report, failed request or a page stuck on
 # its loading spinner, if the image's healthcheck fails, or if the bot doesn't stop cleanly
-# on SIGTERM. It runs once with Docker and once with rootless Podman.
+# on SIGTERM. This workflow runs it with rootless Podman; the Docker run is part of build.yml, which also keeps
+# the tested image as a download.
 
 on:
   push:
@@ -15,25 +16,6 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
-    name: built image serves a working dashboard
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # the fake Discord uses the ws package from the repo's dependencies
-      - run: npm install --ignore-scripts --no-audit --no-fund
-      - run: docker build -t ticket-bot:smoke .
-      - name: Install Playwright and Chromium
-        run: |
-          npm install -g playwright@1.63.0
-          npx -y playwright@1.63.0 install --with-deps chromium
-      - name: Run the image and load the dashboard
-        run: NODE_PATH="$(npm root -g)" scripts/smoke/run.sh ticket-bot:smoke
-
   podman:
     name: built image works with rootless Podman
     runs-on: ubuntu-latest
