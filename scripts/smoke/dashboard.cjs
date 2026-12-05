@@ -12,8 +12,8 @@ const slug = BigInt(GUILD_ID).toString(36);
 
 const pages = [
 	['/login', 'Language'],
-	['/', 'Log out'],
-	[`/${slug}/tickets`, 'Log out'],
+	['/', 'Transcripts'],
+	[`/${slug}/tickets`, 'Transcripts'],
 	['/settings', 'Smoke Test Server'],
 	[`/settings/${GUILD_ID}`],
 	[`/settings/${GUILD_ID}/general`],

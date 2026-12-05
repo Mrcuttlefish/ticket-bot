@@ -14,6 +14,9 @@
 const { EventEmitter } = require('node:events');
 const { PermissionsBitField } = require('discord.js');
 const { pools } = require('../threads');
+const {
+	normaliseComponents, normaliseEmbeds,
+} = require('./archive-content');
 
 const { crypto } = pools;
 
@@ -386,11 +389,14 @@ async function serializeMessages(client, ticket, messages) {
 				url: a.url,
 			})),
 			author,
+			// layout components (Components V2) carry the text of bot messages that have no content or embeds, e.g. the
+			// opening message; embeds were saved as discord.js objects (`{ data }`)
+			components: normaliseComponents(content.components),
 			content: content.content ?? '',
 			createdAt: message.createdAt,
 			deleted: message.deleted,
 			editedAt: content.editedAt ?? null,
-			embeds: content.embeds ?? [],
+			embeds: normaliseEmbeds(content.embeds),
 			id: message.id,
 			viaWeb: Boolean(content.viaWeb),
 		};
