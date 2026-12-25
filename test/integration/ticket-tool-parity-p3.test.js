@@ -378,7 +378,11 @@ test('dashboard roles: settings without Manage Server, but no resetting, exporti
 	assert.equal((await as(helper.id)('GET', `${base}/settings`)).status, 403, 'not before the role is added');
 	let res = await as(admin.id)('PATCH', `${base}/settings`, { dashboardRoles: [dashboardRole.id, guild.id, '123456789012345678'] });
 	assert.equal(res.status, 200, res.text);
-	assert.deepEqual(res.body.dashboardRoles, [dashboardRole.id], '@everyone and unknown roles are dropped');
+	const everything = [{
+		id: dashboardRole.id,
+		permissions: ['general', 'categories', 'panels', 'tags', 'history'],
+	}];
+	assert.deepEqual(res.body.dashboardRoles, everything, '@everyone and unknown roles are dropped, and an ID on its own can do everything');
 
 	assert.equal((await as(helper.id)('GET', `${base}/settings`)).status, 200);
 	res = await as(helper.id)('PATCH', `${base}/categories/${category.id}`, { name: 'By a helper' });
@@ -397,7 +401,7 @@ test('dashboard roles: settings without Manage Server, but no resetting, exporti
 	assert.equal((await as(helper.id)('GET', `${base}/export`)).status, 403, 'no exporting');
 	assert.equal((await as(nobody.id)('GET', `${base}/settings`)).status, 403);
 	const settings = await client.prisma.guild.findUnique({ where: { id: guild.id } });
-	assert.deepEqual(settings.dashboardRoles, [dashboardRole.id]);
+	assert.deepEqual(settings.dashboardRoles, everything);
 });
 
 test('button roles: buttons can be limited to roles, and Manage Server can always use them', async () => {

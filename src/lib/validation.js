@@ -7,6 +7,10 @@
  * unknown fields are dropped and values of the wrong type are rejected.
  */
 
+const {
+	PERMISSIONS, readDashboardRoles,
+} = require('./dashboard-permissions');
+
 const SNOWFLAKE = /^\d{17,20}$/;
 // durations are in milliseconds but stored in seconds (see middleware/prisma-durations.js)
 const MAX_DURATION = (2 ** 31 - 1) * 1000;
@@ -280,10 +284,22 @@ const guildSettings = {
 	blocklist: { type: 'snowflakes' },
 	buttons: { type: buttons },
 	dashboardRoles: {
+		// role IDs on their own are from before roles had permissions (older exports and API clients)
 		type: (value, field) => {
-			const ids = [...new Set(types.snowflakes(value, field))];
-			if (ids.length > 25) throw new ValidationError(field, 'at most 25 roles');
-			return ids;
+			if (!Array.isArray(value)) throw new ValidationError(field, 'expected an array of roles');
+			value.forEach((role, i) => {
+				const at = `${field}[${i}]`;
+				if (typeof role === 'string') return types.snowflake(role, at);
+				if (!role || typeof role !== 'object') throw new ValidationError(at, 'expected { id, permissions }');
+				types.snowflake(role.id, `${at}.id`);
+				if (!Array.isArray(role.permissions) || !role.permissions.length) {
+					throw new ValidationError(`${at}.permissions`, 'choose at least one permission');
+				}
+				role.permissions.forEach((permission, j) => oneOf(PERMISSIONS)(permission, `${at}.permissions[${j}]`));
+			});
+			const roles = readDashboardRoles(value);
+			if (roles.length > 25) throw new ValidationError(field, 'at most 25 roles');
+			return roles;
 		},
 	},
 	claimButton: { type: 'boolean' },

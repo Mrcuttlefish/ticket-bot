@@ -1,6 +1,6 @@
 const { PermissionsBitField } = require('discord.js');
 const { iconURL } = require('../../../../lib/misc');
-const { hasDashboardRole } = require('../../../../lib/users');
+const { getDashboardPermissions } = require('../../../../lib/users');
 
 module.exports.get = fastify => ({
 	handler: async (req, res) => {
@@ -12,7 +12,7 @@ module.exports.get = fastify => ({
 			const cached = client.guilds.cache.get(guild.id);
 			if (!cached) return false;
 			const member = await cached.members.fetch(req.user.id).catch(() => null);
-			return hasDashboardRole(member);
+			return (await getDashboardPermissions(member)).length > 0;
 		};
 		const allowed = [];
 		for (const guild of Array.isArray(guilds) ? guilds : []) {
