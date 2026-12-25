@@ -60,6 +60,7 @@ module.exports = config => {
 			'listeners',
 			'menus',
 			'modals',
+			'polls',
 			'prisma',
 			'settings',
 			'tickets',

@@ -5,7 +5,7 @@ const jsonFields = [
 	'autoTag',
 	'blocklist',
 	'workingHours',
-	'options',
+	'options', // of questions and polls
 	'pinnedMessageIds',
 	'fallbackCategories',
 	'pingRoleRules',

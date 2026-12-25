@@ -7,7 +7,7 @@
  * lib/dashboard-roles.js lists the settings that stay with Manage Server whatever permissions a role has.
  */
 
-const PERMISSIONS = ['general', 'categories', 'panels', 'tags', 'history'];
+const PERMISSIONS = ['general', 'categories', 'panels', 'tags', 'polls', 'history'];
 
 // what a role stored as just an ID can do. Don't add new permissions here: nobody chose to give them to these roles
 const LEGACY_PERMISSIONS = ['general', 'categories', 'panels', 'tags', 'history'];

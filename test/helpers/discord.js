@@ -208,6 +208,8 @@ function makeTextChannel(guild, {
 		},
 		name,
 		parentId,
+		// everything, unless a test says otherwise
+		permissionsFor: () => new PermissionsBitField(PermissionsBitField.All),
 		permissionOverwrites: {
 			cache: new Collection(),
 			delete: async targetId => channel.permissionOverwrites.cache.delete(targetId),
@@ -419,11 +421,13 @@ function makeInteraction({
 		member,
 		message,
 		options: {
+			getBoolean: name => options[name] ?? null,
 			getChannel: name => options[name] ?? null,
 			getInteger: name => options[name] ?? null,
 			getMember: name => options[name] ?? null,
 			getRole: name => options[name] ?? null,
 			getString: name => options[name] ?? null,
+			getSubcommand: () => options.subcommand,
 			getUser: name => options[name] ?? null,
 		},
 		replied: false,
