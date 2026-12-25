@@ -3,6 +3,9 @@ const { sanitizeCategory } = require('../../../../../../../lib/validation');
 const {
 	findCached, forgetCategories,
 } = require('../../../../../../../lib/guild-cache');
+const {
+	TRANSACTION, keepIdentities,
+} = require('../../../../../../../lib/identity-records');
 const { checkCategoryRefs } = require('../../../../../../../lib/category-refs');
 const { checkCreatorRoles } = require('../../../../../../../lib/tickets/lifecycle');
 const {
@@ -30,7 +33,14 @@ module.exports.delete = fastify => ({
 			});
 		}
 		const cached = await findCached(client, { id: categoryId });
-		const category = await client.prisma.category.delete({ where: { id: categoryId } });
+		const category = await client.prisma.$transaction(async tx => {
+			await keepIdentities(tx, {
+				categoryId,
+				deletedById: req.user.id,
+				guildId: guild.id,
+			});
+			return await tx.category.delete({ where: { id: categoryId } });
+		}, TRANSACTION);
 		await forgetCategories(client, cached);
 
 		const staffRoles = await updateStaffRoles(guild);

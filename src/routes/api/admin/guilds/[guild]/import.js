@@ -21,6 +21,7 @@ const {
 const {
 	canBeDashboardRole, readDashboardRoles,
 } = require('../../../../../lib/dashboard-permissions');
+const { keepIdentities } = require('../../../../../lib/identity-records');
 const { checkCategoryRefs } = require('../../../../../lib/category-refs');
 const {
 	updateCommandPermissions, updateStaffRoles,
@@ -324,8 +325,14 @@ async function readPolls({
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
  * @param {string} id the guild
  * @param {Awaited<ReturnType<typeof readImport>>} plan
+ * @param {string} userId who is importing it
  */
-async function writeImport(tx, id, plan) {
+async function writeImport(tx, id, plan, userId) {
+	// who the anonymous people in the replaced tickets are must not be lost either
+	await keepIdentities(tx, {
+		deletedById: userId,
+		guildId: id,
+	});
 	const ownPolls = await takePolls(tx, id); // who voted in them must not be lost
 	// deleteMany so importing into a guild with no settings row yet doesn't fail; deleting the guild deletes its
 	// categories, tickets and everything else (cascades)
@@ -465,7 +472,7 @@ module.exports.post = fastify => ({
 				const before = await findCached(client, { guildId: id });
 
 				userLog.info('Replacing the server\'s data');
-				await client.prisma.$transaction(tx => writeImport(tx, id, plan), {
+				await client.prisma.$transaction(tx => writeImport(tx, id, plan, req.user.id), {
 					maxWait: 10_000,
 					timeout: TRANSACTION_TIMEOUT + plan.tickets.length * TRANSACTION_TIME_PER_TICKET,
 				});

@@ -49,6 +49,7 @@ const models = [
 	'anonymousReply',
 	'poll',
 	'pollVote',
+	'identityRecord',
 ];
 
 const dump = await Promise.all(
