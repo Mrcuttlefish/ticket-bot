@@ -60,7 +60,7 @@ function getThreadParent(guild, category) {
  * @param {object} options
  * @param {import('discord.js').TextChannel} options.parent
  * @param {object} options.category
- * @param {import('discord.js').GuildMember} options.creator
+ * @param {import('discord.js').GuildMember | null} options.creator null in anonymous tickets, so staff can't see them
  * @param {string} options.name
  * @param {string} options.reason
  * @returns {Promise<import('discord.js').ThreadChannel>}
@@ -75,7 +75,7 @@ async function createThreadTicket({
 		reason,
 		type: ChannelType.PrivateThread,
 	});
-	await thread.members.add(creator.id);
+	if (creator) await thread.members.add(creator.id);
 	if (category.ratelimit) await thread.setRateLimitPerUser(category.ratelimit).catch(() => null);
 	const roles = category.staffRoles ?? [];
 	if (roles.length) {

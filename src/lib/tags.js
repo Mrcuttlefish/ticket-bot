@@ -11,7 +11,8 @@
  * @param {{ id: string }} [context.author] who triggered the tag
  * @param {{ id: string }} [context.channel]
  * @param {{ name: string }} [context.guild]
- * @param {{ number?: number, createdById?: string, topic?: string }} [context.ticket]
+ * @param {{ number?: number, createdById?: string, creator?: string, topic?: string }} [context.ticket] `creator` is
+ * shown instead of a mention of `createdById` (anonymous tickets)
  * @returns {string}
  */
 function fillTagPlaceholders(content, {
@@ -21,10 +22,10 @@ function fillTagPlaceholders(content, {
 		'author': author && `<@${author.id}>`,
 		'channel': channel && `<#${channel.id}>`,
 		'server': guild?.name,
-		'ticket.creator': ticket?.createdById && `<@${ticket.createdById}>`,
+		'ticket.creator': ticket?.creator ?? (ticket?.createdById && `<@${ticket.createdById}>`),
 		'ticket.number': ticket?.number,
 		'ticket.topic': ticket?.topic,
-		'user': user && `<@${user.id}>`,
+		'user': user && (user.mention ?? `<@${user.id}>`),
 		'user.id': user?.id,
 		'user.name': user && (user.displayName ?? user.username),
 	};

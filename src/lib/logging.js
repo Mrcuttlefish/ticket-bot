@@ -257,9 +257,10 @@ async function sendAdminEvent(client, {
  * @param {string} details.guildId
  * @param {string} details.userId
  * @param {string} details.action
+ * @param {boolean} [details.anonymousMember] whether it was done by the ticket's anonymous member
 */
 async function logTicketEvent(client, {
-	userId, action, target, diff, payload,
+	userId, action, target, diff, payload, anonymousMember = false,
 }) {
 	const ticket = await client.tickets.getTicket(target.id);
 	if (!ticket) return;
@@ -277,8 +278,8 @@ async function logTicketEvent(client, {
 	client.log.info.tickets(`${member.user.tag} ${client.i18n.getMessage('en-GB', `log.ticket.verb.${action}`)} ticket ${target.id}`);
 	if (!ticket.guild.logChannel) return;
 	if (!(await shouldLog(client, ticket.guild.id, `ticket.${action}`))) return;
-	// in anonymous tickets, the log channel shows "Staff"; the real name is only in the bot's own log (above)
-	const anonymous = ticket.category?.anonymous && userId !== ticket.createdById && userId !== client.user.id;
+	// in anonymous tickets, the log channel shows "Staff" (or "Anonymous member"); the real name is only in the bot's own log (above)
+	const anonymous = anonymousMember || (ticket.category?.anonymous && userId !== ticket.createdById && userId !== client.user.id);
 	const channel = guildChannel(client, ticket.guild.id, ticket.guild.logChannel);
 	if (!channel) return;
 	const colour = action === 'create'
@@ -290,7 +291,7 @@ async function logTicketEvent(client, {
 							? 'Green' : action === 'delete'
 								? 'DarkRed' : 'Default';
 	const getMessage = client.i18n.getLocale(ticket.guild.locale);
-	const staffName = getMessage('ticket.anonymous.staff');
+	const staffName = getMessage(`ticket.anonymous.${anonymousMember ? 'member' : 'staff'}`);
 	const i18nOptions = {
 		user: anonymous ? staffName : `<@${member.user.id}>`,
 		verb: getMessage(`log.ticket.verb.${action}`),

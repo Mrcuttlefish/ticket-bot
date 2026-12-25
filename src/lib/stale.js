@@ -1,6 +1,9 @@
 const { isStaff } = require('./users');
 const { isRelay } = require('./tickets/anonymous');
 const {
+	memberButtons, memberPingRoles, notifyMember,
+} = require('./tickets/anonymous-member');
+const {
 	getPingRoles, resolveCategorySettings,
 } = require('./tickets/options');
 const {
@@ -76,14 +79,16 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 					continue;
 				}
 				if (Date.now() >= halfway && Date.now() < halfway + staleInterval) {
-					await channel.send({
+					const payload = {
 						embeds: [
 							new ExtendedEmbedBuilder()
 								.setColor(guild.primaryColour)
 								.setTitle(getMessage('ticket.closing_soon.title'))
 								.setDescription(getMessage('ticket.closing_soon.description', { timestamp: Math.floor(($.closeAt + staleInterval) / 1000) })),
 						],
-					});
+					};
+					await channel.send(payload);
+					await notifyMember(client, ticket, payload);
 				} else if ($.closeAt < Date.now()) {
 					await client.tickets.finallyClose(ticket.id, $);
 					closed++;
@@ -116,7 +121,10 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 				const messages = (await channel.messages.fetch({ limit: 5 })).filter(m => m.author.id !== client.user.id || isRelay(m, client.user.id));
 				let ping = '';
 
-				if (messages.size > 0) {
+				if (ticket.anonymousCreatorId) {
+					// the bot posts their messages, so the last author doesn't say whose turn it is; they get a DM below
+					if (ticket.lastMessageAt && ticket.waitingOn === 'STAFF') ping = memberPingRoles(ticket.category).map(r => `<@&${r}>`).join(' ');
+				} else if (messages.size > 0) {
 					const lastMessage =  messages.first();
 					const staff = isRelay(lastMessage, client.user.id) || await isStaff(channel.guild, lastMessage.author.id);
 					if (staff) {
@@ -150,6 +158,22 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 							.setTitle(getMessage('ticket.inactive.title'))
 							.setDescription(getMessage('ticket.inactive.description', {
 								close: closeCommand ? `</${closeCommand.name}:${closeCommand.id}>` : '`/close`',
+								timestamp: Math.floor((ticket.lastMessageAt || ticket.createdAt).getTime() / 1000),
+							})),
+					],
+				});
+
+				await notifyMember(client, ticket, {
+					components: [memberButtons(getMessage, ticket.id, ['close'])],
+					embeds: [
+						new ExtendedEmbedBuilder({
+							iconURL: channel.guild.iconURL(),
+							text: guild.footer,
+						})
+							.setColor(guild.primaryColour)
+							.setTitle(getMessage('ticket.inactive.title'))
+							.setDescription(getMessage('dm.anonymous.inactive', {
+								ticket: `${ticket.category?.name} #${ticket.number}`,
 								timestamp: Math.floor((ticket.lastMessageAt || ticket.createdAt).getTime() / 1000),
 							})),
 					],

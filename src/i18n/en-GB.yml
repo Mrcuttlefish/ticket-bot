@@ -53,6 +53,17 @@ commands:
         description: The message has been pinned.
         title: ✅ Pinned message
   slash:
+    anonymous:
+      description: Reply to a ticket as "Staff", without showing your name
+      name: anonymous
+      options:
+        file:
+          description: A file to send
+          name: file
+        message:
+          description: Your reply (leave it out to write a longer one in a form)
+          name: message
+      sent: ✅ Your reply was sent as "Staff".
     add:
       added: ➡️ {added} has been added by {by}.
       description: Add a member to a ticket
@@ -384,6 +395,28 @@ commands:
         description: "{user} has been invited to create a ticket in **{category}**."
         title: ✅ Prompt sent
 dm:
+  anonymous:
+    choose: Which ticket is this message for?
+    close_rejected: ✋ Staff would like to keep your ticket open for now.
+    closed: ❌ That ticket is closed, so your message wasn't sent.
+    done: ✅ Your ticket has been closed.
+    inactive: |-
+      There has been no activity in your anonymous ticket ({ticket}) since <t:{timestamp}:R>.
+      Reply here to continue, or close it if you don't need help any more.
+    no_request: ❌ There's no request to close this ticket any more.
+    not_allowed: ❌ You can't send messages in that server at the moment, so your message wasn't sent.
+    not_sent: ❌ Your message couldn't be sent. Please try again.
+    opened:
+      description: |-
+        **Send your messages here** and I'll pass them on to staff. A ✅ means your message was sent. Replies will arrive here too.
+
+        Staff and server admins only see "Anonymous member" ({ticket}), so don't write anything that says who you are. Edits and deleted messages aren't passed on.
+
+        Your account is stored privately with the ticket, so that you can be identified if it's ever needed for safety or legal reasons.
+      title: Your anonymous ticket in {guild}
+    reopened: 🔓 Your anonymous ticket ({ticket}) has been reopened. Reply here to continue.
+    requested: ✅ Staff have been asked to close your ticket.
+    too_fast: ❌ You're sending messages too quickly, so this one wasn't sent.
   closed:
     fields:
       closed:
@@ -465,6 +498,14 @@ menus:
   guild:
     placeholder: Select a server
 misc:
+  anonymous_ticket:
+    description: That can't be done in a ticket opened by an anonymous member.
+    title: ❌ Anonymous ticket
+  dms_closed:
+    description: |-
+      This ticket would be anonymous, so you'd chat with staff through direct messages from me, but I can't message you.
+      Turn on direct messages in this server's privacy settings, then try again.
+    title: ❌ I can't message you
   blocked:
     description: You are not allowed to create tickets.
     title: ❌ Blocked
@@ -567,6 +608,9 @@ misc:
       > [Update guide]({guide})
     title: An update is available
 modals:
+  anonymous:
+    message: Your reply
+    title: Reply anonymously
   feedback:
     comment:
       label: Comment
@@ -611,7 +655,10 @@ poll:
     unavailable: ❌ You can't see who voted in this poll
 ticket:
   anonymous:
+    files_undelivered: ⚠️ The files couldn't be sent to the anonymous member (they may be too big). The text was.
+    member: Anonymous member
     staff: Staff
+    undelivered: ⚠️ That message couldn't be sent to the anonymous member. They may have left the server or turned off direct messages.
   answers:
     no_value: "*No response*"
   already_claimed: ❌ {user} has already claimed this ticket.
@@ -650,6 +697,8 @@ ticket:
     title: 🔒 Ticket closed
   created:
     description: "Your ticket channel has been created: {channel}."
+    description_anonymous: |-
+      Your ticket is anonymous, so you won't see its channel. [Chat with staff in our direct messages]({url}) instead.
     title: ✅ Ticket created
   creator_left: 👋 {user} left the server. This ticket stays open.
   deleting: 🗑️ This channel will be deleted in a few seconds…

@@ -1,6 +1,7 @@
 const { Button } = require('@eartharoid/dbf');
 const ExtendedEmbedBuilder = require('../lib/embed');
 const { isStaff } = require('../lib/users');
+const { notifyMember } = require('../lib/tickets/anonymous-member');
 const { MessageFlags } = require('discord.js');
 
 module.exports = class CloseButton extends Button {
@@ -82,6 +83,16 @@ module.exports = class CloseButton extends Button {
 							data: { lastMessageAt: new Date() },
 							where: { id: ticket.id },
 						}).catch(client.log.error);
+						// if it was their own request
+						if (id.expect === 'staff') {
+							await notifyMember(client, ticket, {
+								embeds: [
+									new ExtendedEmbedBuilder()
+										.setColor(ticket.guild.errorColour)
+										.setDescription(getMessage('dm.anonymous.close_rejected')),
+								],
+							});
+						}
 					}
 				}
 			}

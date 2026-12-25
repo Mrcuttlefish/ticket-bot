@@ -20,16 +20,17 @@ model ArchivedChannel {
 }
 
 model ArchivedMessage {
-  author    ArchivedUser @relation(fields: [ticketId, authorId], references: [ticketId, userId], onDelete: Cascade)
-  authorId  String       @db.VarChar(19)
-  content   String       @db.Text
-  createdAt DateTime     @default(now())
-  deleted   Boolean      @default(false)
-  edited    Boolean      @default(false)
-  external  Boolean      @default(false)
-  id        String       @id @db.VarChar(19)
-  ticket    Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  ticketId  String       @db.VarChar(19)
+  realAuthorId String?      @db.VarChar(19) // who wrote an anonymous message (author is a placeholder); never shown outside the database, logs and owner export
+  author       ArchivedUser @relation(fields: [ticketId, authorId], references: [ticketId, userId], onDelete: Cascade)
+  authorId     String       @db.VarChar(19)
+  content      String       @db.Text
+  createdAt    DateTime     @default(now())
+  deleted      Boolean      @default(false)
+  edited       Boolean      @default(false)
+  external     Boolean      @default(false)
+  id           String       @id @db.VarChar(19)
+  ticket       Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId     String       @db.VarChar(19)
 
   @@index([ticketId, createdAt])
   @@map("archivedMessages")
@@ -70,6 +71,7 @@ model ArchivedUser {
 
 model Category {
   anonymous          Boolean    @default(false) // staff replies are relayed by the bot without their name
+  anonymousCreator   Boolean    @default(false) // members open tickets without joining the channel, and chat through the bot
   archive            Boolean? // null: use the guild setting
   autoClose          Int? // seconds; null: use the guild setting, 0: off
   blockedRoles       Json       @default("[]") // in addition to the guild blocklist
@@ -246,6 +248,7 @@ model Ticket {
   archivedMessages    ArchivedMessage[]
   archivedRoles       ArchivedRole[]
   archivedUsers       ArchivedUser[]
+  anonymousCreatorId  String?           @db.VarChar(19) // who opened an anonymous ticket (createdBy is the bot); never shown outside the database, logs and owner export
   category            Category?         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   categoryId          Int?
   claimedBy           User?             @relation(name: "TicketsClaimedByUser", fields: [claimedById], references: [id])
@@ -281,6 +284,7 @@ model Ticket {
   questionAnswers     QuestionAnswer[]
 
   @@unique([guildId, number])
+  @@index([anonymousCreatorId])
   @@index([categoryId, open])
   @@index([createdById, open])
   @@index([referencesTicketId])

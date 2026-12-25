@@ -104,6 +104,7 @@ module.exports.patch = fastify => ({
 
 		const select = {
 			anonymous: true,
+			anonymousCreator: true,
 			archive: true,
 			buttonLabel: true,
 			buttonStyle: true,

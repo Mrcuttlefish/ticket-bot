@@ -10,6 +10,7 @@
  * - anyone else can only see tickets they created
  * - in anonymous categories (anonymous.js), staff authors are shown as a fixed "Staff" author to everyone, staff
  *   included; the real author is only in the database (and the bot's log files)
+ * - members who opened a ticket anonymously (anonymous-member.js) are shown as a fixed author too, also to staff
  */
 
 const { EventEmitter } = require('node:events');
@@ -29,6 +30,14 @@ const STAFF_AUTHOR = Object.freeze({
 	id: '0',
 	roleColour: null,
 	username: 'Staff',
+});
+
+/** the author shown instead of a member who opened a ticket anonymously (see anonymous-member.js) */
+const ANONYMOUS_MEMBER = Object.freeze({
+	avatar: null,
+	displayName: 'Anonymous member',
+	id: '1',
+	username: 'Anonymous member',
 });
 
 const decrypt = value => (value ? crypto.queue(w => w.decrypt(value)) : value);
@@ -134,6 +143,7 @@ function viewableWhere(viewer) {
 	return {
 		OR: [
 			{ createdById: viewer.userId },
+			{ anonymousCreatorId: viewer.userId },
 			{
 				categoryId: { in: viewer.staffCategories },
 				NOT: {
@@ -222,19 +232,29 @@ async function canStillView(client, guildId, userId, ticketId) {
  * @param {boolean} staff
  * @returns {boolean}
  */
-const canView = (ticket, userId, staff) => staff || ticket.createdById === userId;
+const canView = (ticket, userId, staff) => staff || isOwner(ticket, userId);
+
+/**
+ * Whether a user opened a ticket (also anonymously).
+ * @param {object} ticket a ticket row
+ * @param {string} userId
+ * @returns {boolean}
+ */
+const isOwner = (ticket, userId) => (ticket.anonymousCreatorId ?? ticket.createdById) === userId;
 
 /**
  * @param {object} ticket a ticket row
  * @param {string} userId
  * @param {boolean} staff
- * @returns {{ canClose: boolean, canReply: boolean, isStaff: boolean }}
+ * @returns {{ canClose: boolean, canReply: boolean, canReplyAnonymously: boolean, isStaff: boolean }}
  */
 function getPermissions(ticket, userId, staff) {
-	const involved = staff || ticket.createdById === userId;
+	const involved = canView(ticket, userId, staff);
 	return {
 		canClose: involved && ticket.open,
 		canReply: involved && ticket.open,
+		// staff can choose; in anonymous categories (and for anonymous members) there's nothing to choose
+		canReplyAnonymously: staff && ticket.open && !isOwner(ticket, userId) && !ticket.category?.anonymous,
 		isStaff: staff,
 	};
 }
@@ -253,17 +273,22 @@ const serializeCategory = category => (category
 
 /**
  * @param {object} ticket a ticket row with `category`
- * @returns {Promise<object>} in anonymous tickets, staff are "0"
+ * @returns {Promise<object>} in anonymous tickets, staff are "0" and the member who opened it is "1"
  */
 async function serializeTicket(ticket) {
-	const hide = id => (id && ticket.category?.anonymous && id !== ticket.createdById ? STAFF_AUTHOR.id : id);
+	const hide = id => {
+		if (!id) return id;
+		// in tickets opened anonymously, `createdById` is the bot
+		if (id === ticket.createdById) return ticket.anonymousCreatorId ? ANONYMOUS_MEMBER.id : id;
+		return ticket.category?.anonymous ? STAFF_AUTHOR.id : id;
+	};
 	return {
 		category: serializeCategory(ticket.category),
 		claimedById: hide(ticket.claimedById) ?? null,
 		closedById: hide(ticket.closedById) ?? null,
 		closedAt: ticket.closedAt,
 		createdAt: ticket.createdAt,
-		createdById: ticket.createdById,
+		createdById: hide(ticket.createdById),
 		id: ticket.id,
 		messageCount: ticket._count?.archivedMessages ?? ticket.messageCount ?? 0,
 		number: ticket.number,
@@ -304,11 +329,12 @@ async function addMessageCounts(client, tickets) {
 async function getUsers(guild, ids) {
 	const users = {};
 	for (const id of new Set(ids.filter(Boolean))) {
-		if (id === STAFF_AUTHOR.id) {
+		if (id === STAFF_AUTHOR.id || id === ANONYMOUS_MEMBER.id) {
+			const placeholder = id === STAFF_AUTHOR.id ? STAFF_AUTHOR : ANONYMOUS_MEMBER;
 			users[id] = {
 				avatar: null,
-				displayName: STAFF_AUTHOR.displayName,
-				username: STAFF_AUTHOR.username,
+				displayName: placeholder.displayName,
+				username: placeholder.username,
 			};
 			continue;
 		}
@@ -411,7 +437,7 @@ async function serializeMessages(client, ticket, messages) {
 			roleColour: null,
 			username: 'unknown',
 		};
-		if (hideStaff && author.id !== ticket.createdById && !author.bot) author = STAFF_AUTHOR;
+		if (hideStaff && author.id !== ticket.createdById && author.id !== ANONYMOUS_MEMBER.id && !author.bot) author = STAFF_AUTHOR;
 		return {
 			attachments: (content.attachments ?? []).map(a => ({
 				contentType: a.contentType ?? null,
@@ -491,6 +517,7 @@ function checkWriteRequest(req) {
 }
 
 module.exports = {
+	ANONYMOUS_MEMBER,
 	RateLimit,
 	STAFF_AUTHOR,
 	addMessageCounts,
@@ -504,6 +531,7 @@ module.exports = {
 	getUsers,
 	getViewer,
 	isExpired,
+	isOwner,
 	isTicketStaff,
 	refreshAttachments,
 	serializeCategory,

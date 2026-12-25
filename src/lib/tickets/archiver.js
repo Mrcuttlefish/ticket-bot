@@ -1,5 +1,6 @@
 const { pools } = require('../threads');
 const { getPortalEvents } = require('./portal');
+const { PLACEHOLDER_IDS } = require('./anonymous');
 
 const { crypto } = pools;
 
@@ -54,7 +55,8 @@ module.exports = class TicketArchiver {
 	async saveMessage(ticketId, message, external = false, attempt = 1) {
 		if (process.env.OVERRIDE_ARCHIVE === 'false') return false;
 
-		if (!message.member) {
+		// placeholder authors (anonymous.js) aren't Discord users
+		if (!message.member && !PLACEHOLDER_IDS.has(message.author?.id)) {
 			try {
 				message.member = await message.guild.members.fetch(message.author.id);
 			} catch {
@@ -226,6 +228,7 @@ module.exports = class TicketArchiver {
 						...data,
 						authorId: message.author?.id || 'default',
 						id: message.id,
+						realAuthorId: message.realAuthorId ?? null, // anonymous messages; never shown
 						ticketId,
 					},
 					select: { ticketId: true },

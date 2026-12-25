@@ -189,7 +189,8 @@ test('anonymous categories: staff messages are posted again as "Staff" and archi
 
 	// the original is archived with its real author, and isn't marked as deleted
 	const archived = await eventually(() => client.prisma.archivedMessage.findUnique({ where: { id: fromStaff.id } }));
-	assert.equal(archived.authorId, staff.id);
+	assert.equal(archived.authorId, '0', 'still "Staff" if the ticket moves or the category changes');
+	assert.equal(archived.realAuthorId, staff.id);
 	const MessageDelete = require('../../src/listeners/client/messageDelete');
 	await runComponent(MessageDelete, client, fromStaff);
 	assert.equal((await client.prisma.archivedMessage.findUnique({ where: { id: fromStaff.id } })).deleted, false);

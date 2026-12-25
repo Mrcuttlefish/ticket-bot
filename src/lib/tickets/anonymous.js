@@ -1,24 +1,38 @@
 /**
- * Anonymous tickets: in categories with `anonymous` turned on, messages from staff are deleted and posted again
- * by the bot under a generic "Staff" name, so the ticket's creator can't see which staff member replied.
+ * Anonymous staff replies: posted by the bot under a generic "Staff" name, so nobody can see which staff member wrote
+ * them. Staff can send one in any ticket with /anonymous or from the portal. In categories with `anonymous` turned on
+ * every staff message is: the original is deleted and posted again by the bot.
+ * (Tickets that hide the member who opened them are in anonymous-member.js.)
  *
  * Nobody can see who the staff member was through Discord, the portal or transcripts, staff and admins included.
- * The real author is kept where only someone with access to the bot's server can read it, so abuse can still be
- * traced: the archived message's author in the database, and a line in the bot's own log (console and log files).
+ * The real author is kept where only someone with access to the bot's server can read it (and in the owner's server
+ * export), so abuse can still be traced: `realAuthorId` of the archived message, whose author is a placeholder, and a
+ * line in the bot's own log (console and log files). Messages archived before `realAuthorId` existed have their real
+ * author, so in anonymous categories authors are also hidden when they're read.
  * Anonymised: relayed messages, transcripts, the portal API, the log channel, the claim, release and close request
  * messages, and the "closed by" field in the closing DM.
  *
- * Limits: Discord shows who used a slash command, and staff with access to the channel are listed in its member
- * list. Use the buttons rather than slash commands in anonymous tickets.
+ * Limits: Discord shows who used most slash commands (not /anonymous), and staff with access to the channel are listed
+ * in its member list. Use the buttons rather than slash commands in anonymous categories.
  */
 
+const {
+	Collection, SnowflakeUtil,
+} = require('discord.js');
 const ExtendedEmbedBuilder = require('../embed');
 
 // relayed messages are sent with a nonce starting with this, so the archiver can skip them (the original is
 // archived instead) without waiting for `send()` to resolve
 const NONCE_PREFIX = 'anon';
+// messages from anonymous members (anonymous-member.js), which are archived where they're sent
+const MEMBER_NONCE_PREFIX = 'memb';
 // replies sent from the portal (portal.js) are archived by the route, with their real author
 const WEB_NONCE_PREFIX = 'web';
+
+// placeholder authors. Discord IDs are much longer, so these are never a real user
+const STAFF_ID = '0';
+const ANONYMOUS_MEMBER_ID = '1';
+const PLACEHOLDER_IDS = new Set([STAFF_ID, ANONYMOUS_MEMBER_ID]);
 
 /**
  * @param {object} options
@@ -55,6 +69,167 @@ function isRelay(message, clientUserId) {
  */
 function isWebReply(message, clientUserId) {
 	return message.author?.id === clientUserId && typeof message.nonce === 'string' && message.nonce.startsWith(WEB_NONCE_PREFIX);
+}
+
+/**
+ * @param {import('discord.js').Message} message
+ * @param {string} clientUserId
+ * @returns {boolean} whether the message was posted for an anonymous member (anonymous-member.js)
+ */
+function isMemberMessage(message, clientUserId) {
+	return message.author?.id === clientUserId && typeof message.nonce === 'string' && message.nonce.startsWith(MEMBER_NONCE_PREFIX);
+}
+
+const placeholderAuthor = (id, name) => ({
+	avatar: null,
+	bot: false,
+	discriminator: '0',
+	displayName: name,
+	id,
+	username: name,
+});
+
+/**
+ * A view of a staff message to archive: its author is "Staff", with the real author's ID in `realAuthorId`.
+ * @param {import('discord.js').Message} message
+ * @param {string} staffName
+ * @returns {import('discord.js').Message}
+ */
+function withHiddenAuthor(message, staffName) {
+	return Object.create(message, {
+		author: { value: placeholderAuthor(STAFF_ID, staffName) },
+		member: { value: null },
+		realAuthorId: { value: message.author.id },
+	});
+}
+
+/**
+ * Archive a message the bot posted for someone, under a placeholder author.
+ * @param {import('client')} client
+ * @param {object} options
+ * @param {string} options.authorId STAFF_ID or ANONYMOUS_MEMBER_ID
+ * @param {string} options.content
+ * @param {string} options.name the placeholder's name
+ * @param {string} options.realAuthorId
+ * @param {import('discord.js').Message} options.sent the bot's message
+ * @param {string} options.ticketId
+ * @param {boolean} [options.viaWeb]
+ */
+async function archiveBotMessage(client, {
+	authorId, content, name, realAuthorId, sent, ticketId, viaWeb = false,
+}) {
+	return await client.tickets.archiver.saveMessage(ticketId, {
+		attachments: sent.attachments ?? new Collection(),
+		author: placeholderAuthor(authorId, name),
+		components: [],
+		content,
+		createdAt: sent.createdAt ?? new Date(),
+		editedAt: null,
+		embeds: [],
+		guild: sent.guild,
+		id: sent.id,
+		member: null,
+		mentions: {
+			channels: new Collection(),
+			members: new Collection(),
+			roles: new Collection(),
+		},
+		realAuthorId,
+		reference: null,
+		viaWeb,
+	});
+}
+
+/**
+ * Reply to a ticket as "Staff" (/anonymous, and anonymous replies from the portal).
+ * The caller must check that the member is staff for the ticket and that it's open.
+ * @param {import('client')} client
+ * @param {object} options
+ * @param {import('discord.js').GuildTextBasedChannel} options.channel
+ * @param {string} options.content
+ * @param {{ attachment: string, name: string }[]} [options.files]
+ * @param {import('discord.js').GuildMember} options.member who is really replying
+ * @param {object} options.settings the guild's settings
+ * @param {object} options.ticket with `category`
+ * @param {boolean} [options.viaWeb]
+ * @returns {Promise<import('discord.js').Message>}
+ */
+async function sendAnonymousReply(client, {
+	channel, content, files = [], member, settings, ticket, viaWeb = false,
+}) {
+	const {
+		clearStale, forwardToMember,
+	} = require('./anonymous-member');
+	const { handleGhostPing } = require('./ghost-ping');
+	const { resolveCategorySettings } = require('./options');
+	const name = client.i18n.getLocale(settings.locale)('ticket.anonymous.staff');
+	const author = {
+		iconURL: channel.guild.iconURL() ?? undefined,
+		name,
+	};
+	const embed = new ExtendedEmbedBuilder()
+		.setColor(settings.primaryColour)
+		.setAuthor(author);
+	if (content) embed.setDescription(content);
+	const sent = await channel.send({
+		allowedMentions: { parse: [] },
+		embeds: [embed],
+		enforceNonce: true,
+		files,
+		nonce: `${NONCE_PREFIX}${SnowflakeUtil.generate()}`.slice(0, 25),
+	});
+	// the real author is only written to the bot's own log, never to Discord
+	client.log.info.tickets(`Anonymous ${viaWeb ? 'web ' : ''}reply ${sent.id} in ticket ${ticket.id} was sent by ${member.user.tag} (${member.id})`);
+	if (viaWeb || resolveCategorySettings(settings, ticket.category).archive) {
+		await archiveBotMessage(client, {
+			authorId: STAFF_ID,
+			content,
+			name,
+			realAuthorId: member.id,
+			sent,
+			ticketId: ticket.id,
+			viaWeb,
+		});
+	}
+	// staff replying to a ticket they opened themselves aren't answering it
+	const own = ticket.createdById === member.id;
+	const data = {
+		lastMessageAt: new Date(),
+		waitingOn: own ? 'STAFF' : 'CREATOR',
+	};
+	if (!own && !ticket.firstResponseAt) data.firstResponseAt = new Date();
+	await client.prisma.ticket.update({
+		data,
+		where: { id: ticket.id },
+	});
+	await clearStale(client, ticket.id, channel);
+	await forwardToMember(client, {
+		author,
+		channel,
+		content,
+		files,
+		settings,
+		ticket,
+	});
+	if (!viaWeb) {
+		await handleGhostPing(client, {
+			author: member.user,
+			channel,
+			mentions: { users: new Collection() },
+		}, ticket, settings, true).catch(error => client.log.error(error));
+	}
+	return sent;
+}
+
+/**
+ * Remove who the anonymous people in a ticket are from its database row, before it leaves the bot.
+ * @param {object} ticket
+ * @returns {object} the same ticket
+ */
+function stripIdentities(ticket) {
+	delete ticket.anonymousCreatorId;
+	for (const message of ticket.archivedMessages ?? []) delete message.realAuthorId;
+	return ticket;
 }
 
 /**
@@ -102,7 +277,7 @@ async function relayMessage(client, message, settings, getMessage) {
 
 /**
  * Hide staff in a decoded transcript (see workers/transcript.js) for someone who isn't staff.
- * Everyone except the ticket's creator and bots is shown as "Staff".
+ * Everyone except the ticket's creator (or anonymous member) and bots is shown as "Staff".
  * @param {object} ticket
  * @param {string} staffName
  * @returns {object} the same ticket
@@ -117,7 +292,7 @@ function anonymiseTranscript(ticket, staffName) {
 		userId: '0',
 		username: staffName,
 	};
-	const isHidden = user => Boolean(user) && user.userId !== ticket.createdById && !user.bot;
+	const isHidden = user => Boolean(user) && user.userId !== ticket.createdById && user.userId !== ANONYMOUS_MEMBER_ID && !user.bot;
 	const hide = user => (isHidden(user) ? staff : user);
 	ticket.archivedUsers = ticket.archivedUsers.filter(user => !isHidden(user)).concat(staff);
 	for (const message of ticket.archivedMessages) message.author = hide(message.author);
@@ -126,21 +301,20 @@ function anonymiseTranscript(ticket, staffName) {
 	return ticket;
 }
 
-// the ID shown instead of a hidden staff member (the same as the portal's "Staff" author)
-const STAFF_ID = '0';
-
 /**
- * Hide staff IDs in a raw ticket row (admin API, webhooks). Bots and the creator are kept.
+ * Hide staff IDs in a raw ticket row (admin API, webhooks), and anonymous members in any ticket. Bots and the
+ * creator are kept.
  * Works on rows with or without archived data; `archivedUsers` must already be decrypted.
- * @param {object} ticket a ticket row; nothing is hidden unless `anonymous` is true
+ * @param {object} ticket a ticket row; staff aren't hidden unless `anonymous` is true
  * @param {boolean} anonymous whether the ticket's category is anonymous
  * @param {string} [staffName]
  * @returns {object} the same ticket
  */
 function anonymiseTicketRow(ticket, anonymous, staffName = 'Staff') {
+	stripIdentities(ticket);
 	if (!anonymous) return ticket;
 	const bots = new Set((ticket.archivedUsers ?? []).filter(user => user.bot).map(user => user.userId));
-	const isHidden = id => Boolean(id) && id !== ticket.createdById && !bots.has(id);
+	const isHidden = id => Boolean(id) && id !== ticket.createdById && id !== ANONYMOUS_MEMBER_ID && !bots.has(id);
 	const hide = id => (isHidden(id) ? STAFF_ID : id);
 	if ('claimedById' in ticket) ticket.claimedById = hide(ticket.claimedById);
 	if ('closedById' in ticket) ticket.closedById = hide(ticket.closedById);
@@ -167,13 +341,21 @@ function anonymiseTicketRow(ticket, anonymous, staffName = 'Staff') {
 }
 
 module.exports = {
+	ANONYMOUS_MEMBER_ID,
+	MEMBER_NONCE_PREFIX,
 	NONCE_PREFIX,
+	PLACEHOLDER_IDS,
 	STAFF_ID,
 	WEB_NONCE_PREFIX,
 	anonymiseTicketRow,
 	anonymiseTranscript,
+	archiveBotMessage,
+	isMemberMessage,
 	isRelay,
 	isWebReply,
 	relayMessage,
+	sendAnonymousReply,
 	shouldRelay,
+	stripIdentities,
+	withHiddenAuthor,
 };

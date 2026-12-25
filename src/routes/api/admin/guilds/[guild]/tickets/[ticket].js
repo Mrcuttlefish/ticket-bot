@@ -30,9 +30,9 @@ module.exports.get = fastify => ({
 		delete ticket.category;
 		res.header('Content-Type', 'application/json'); // exportTicket returns stringified JSON
 		const exported = await pool.queue(w => w.exportTicket(ticket));
-		if (!anonymous) return exported;
-		// admins don't see who wrote anonymous staff messages either; only the server's full export has them
-		return JSON.stringify(anonymiseTicketRow(JSON.parse(exported), true));
+		// admins don't see who wrote anonymous messages or opened anonymous tickets either; only the server's full
+		// export has them
+		return JSON.stringify(anonymiseTicketRow(JSON.parse(exported), anonymous));
 	},
 	// tickets aren't settings: dashboard roles can't read them (see app.js isManager)
 	onRequest: [fastify.authenticate, fastify.isManager],

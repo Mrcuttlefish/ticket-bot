@@ -4,6 +4,7 @@ const emoji = require('node-emoji');
 const Keyv = require('keyv');
 const TTLMap = require('../lib/ttl-map');
 const ms = require('ms');
+const { ownedBy } = require('../lib/tickets/anonymous-member');
 const { isStaff } = require('../lib/users');
 const { includesIgnoreCase } = require('../lib/security');
 const { pools } = require('../lib/threads');
@@ -28,9 +29,11 @@ module.exports = class TicketCompleter extends Autocompleter {
 		/** @type {import("client")} */
 		const client = this.client;
 		const guildId = interaction.guild.id;
+		// their own list has the tickets they opened anonymously, which staff looking up their tickets must not see
+		const own = userId === interaction.user.id;
 		// without a search, only the first 25 are shown, so the other topics don't have to be decrypted
 		const limit = value ? undefined : 25;
-		const cacheKey = [guildId, userId, open, limit].join('/');
+		const cacheKey = [guildId, userId, open, own, limit].join('/');
 
 		let tickets = await this.cache.get(cacheKey);
 
@@ -43,7 +46,7 @@ module.exports = class TicketCompleter extends Autocompleter {
 			tickets = await client.prisma.ticket.findMany({
 				include: { category: true },
 				where: {
-					createdById: userId,
+					...(own ? ownedBy(userId) : { createdById: userId }),
 					guildId,
 					open,
 				},

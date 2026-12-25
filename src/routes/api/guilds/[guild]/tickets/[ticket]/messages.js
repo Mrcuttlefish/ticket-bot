@@ -2,9 +2,14 @@ const {
 	Collection, EmbedBuilder, SnowflakeUtil,
 } = require('discord.js');
 const {
-	RateLimit, checkWriteRequest, findViewableTicket, getPermissions, serializeMessages,
+	RateLimit, checkWriteRequest, findViewableTicket, getPermissions, isOwner, serializeMessages,
 } = require('../../../../../../lib/tickets/portal');
-const { WEB_NONCE_PREFIX } = require('../../../../../../lib/tickets/anonymous');
+const {
+	WEB_NONCE_PREFIX, sendAnonymousReply,
+} = require('../../../../../../lib/tickets/anonymous');
+const {
+	forwardToMember, postAsMember,
+} = require('../../../../../../lib/tickets/anonymous-member');
 
 // 5 replies per 10 seconds per user
 const rateLimit = new RateLimit(5, 10_000);
@@ -53,7 +58,75 @@ module.exports.get = fastify => ({
 	onRequest: [fastify.authenticate, fastify.isMember],
 });
 
-// POST /api/guilds/:guild/tickets/:ticket/messages { content } — reply from the portal
+/**
+ * Post a reply from the portal with its author's name, and archive it.
+ * @returns {Promise<import('discord.js').Message>}
+ */
+async function sendNamedReply(client, {
+	channel, content, member, own, settings, staff, ticket,
+}) {
+	const getMessage = client.i18n.getLocale(settings.locale);
+	const { guild } = channel;
+	const sent = await channel.send({
+		allowedMentions: { parse: [] }, // web replies can't ping anyone
+		embeds: [
+			new EmbedBuilder()
+				.setColor(settings.primaryColour)
+				.setAuthor({
+					iconURL: member.displayAvatarURL(),
+					name: getMessage('ticket.web_reply.author', { name: member.displayName }),
+				})
+				.setDescription(content),
+		],
+		enforceNonce: true,
+		nonce: `${WEB_NONCE_PREFIX}${SnowflakeUtil.generate()}`.slice(0, 25),
+	});
+
+	// archived with the real author, like messages sent in Discord
+	await client.tickets.archiver.saveMessage(ticket.id, {
+		attachments: new Collection(),
+		author: member.user,
+		components: [],
+		content,
+		createdAt: sent.createdAt ?? new Date(),
+		editedAt: null,
+		embeds: [],
+		guild,
+		id: sent.id,
+		member,
+		mentions: {
+			channels: new Collection(),
+			members: new Collection(),
+			roles: new Collection(),
+		},
+		reference: null,
+		viaWeb: true,
+	});
+
+	const data = {
+		lastMessageAt: new Date(),
+		waitingOn: staff && !own ? 'CREATOR' : 'STAFF',
+	};
+	if (staff && !ticket.firstResponseAt && !own) data.firstResponseAt = new Date();
+	await client.prisma.ticket.update({
+		data,
+		where: { id: ticket.id },
+	});
+	client.tickets.$stale.delete(ticket.id);
+	await forwardToMember(client, {
+		author: {
+			iconURL: member.displayAvatarURL(),
+			name: member.displayName,
+		},
+		channel,
+		content,
+		settings,
+		ticket,
+	});
+	return sent;
+}
+
+// POST /api/guilds/:guild/tickets/:ticket/messages { content, anonymous? } — reply from the portal
 module.exports.post = fastify => ({
 	handler: async (req, res) => {
 		/** @type {import('client')} */
@@ -79,65 +152,46 @@ module.exports.post = fastify => ({
 		const member = await guild.members.fetch(req.user.id);
 		const settings = await client.prisma.guild.findUnique({
 			select: {
+				archive: true,
+				errorColour: true,
 				locale: true,
 				primaryColour: true,
 			},
 			where: { id: guild.id },
 		});
-		const getMessage = client.i18n.getLocale(settings.locale);
 
-		// anonymous tickets hide staff in the channel too (see anonymous.js)
-		const hideAuthor = ticket.category?.anonymous && staff && ticket.createdById !== req.user.id;
-		const sent = await channel.send({
-			allowedMentions: { parse: [] }, // web replies can't ping anyone
-			embeds: [
-				new EmbedBuilder()
-					.setColor(settings.primaryColour)
-					.setAuthor(hideAuthor
-						? { name: getMessage('ticket.anonymous.staff') }
-						: {
-							iconURL: member.displayAvatarURL(),
-							name: getMessage('ticket.web_reply.author', { name: member.displayName }),
-						})
-					.setDescription(content),
-			],
-			enforceNonce: true,
-			nonce: `${WEB_NONCE_PREFIX}${SnowflakeUtil.generate()}`.slice(0, 25),
-		});
-
-		if (hideAuthor) client.log.info.tickets(`Anonymous web reply ${sent.id} in ticket ${ticket.id} was sent by ${member.user.tag} (${member.id})`);
-
-		// archived with the real author, like messages sent in Discord
-		await client.tickets.archiver.saveMessage(ticket.id, {
-			attachments: new Collection(),
-			author: member.user,
-			components: [],
-			content,
-			createdAt: sent.createdAt ?? new Date(),
-			editedAt: null,
-			embeds: [],
-			guild,
-			id: sent.id,
-			member,
-			mentions: {
-				channels: new Collection(),
-				members: new Collection(),
-				roles: new Collection(),
-			},
-			reference: null,
-			viaWeb: true,
-		});
-
-		const data = {
-			lastMessageAt: new Date(),
-			waitingOn: staff && ticket.createdById !== req.user.id ? 'CREATOR' : 'STAFF',
-		};
-		if (staff && !ticket.firstResponseAt && ticket.createdById !== req.user.id) data.firstResponseAt = new Date();
-		await client.prisma.ticket.update({
-			data,
-			where: { id: ticket.id },
-		});
-		client.tickets.$stale.delete(ticket.id);
+		const own = isOwner(ticket, req.user.id);
+		let sent;
+		if (ticket.anonymousCreatorId && own) {
+			sent = await postAsMember(client, {
+				channel,
+				content,
+				settings,
+				ticket,
+				user: member.user,
+				viaWeb: true,
+			});
+		} else if (staff && !own && (ticket.category?.anonymous || req.body.anonymous === true)) {
+			// always anonymous in anonymous categories, otherwise if they choose to be
+			sent = await sendAnonymousReply(client, {
+				channel,
+				content,
+				member,
+				settings,
+				ticket,
+				viaWeb: true,
+			});
+		} else {
+			sent = await sendNamedReply(client, {
+				channel,
+				content,
+				member,
+				own,
+				settings,
+				staff,
+				ticket,
+			});
+		}
 
 		const archived = await client.prisma.archivedMessage.findUnique({ where: { id: sent.id } });
 		const [message] = archived ? await serializeMessages(client, ticket, [archived]) : [null];

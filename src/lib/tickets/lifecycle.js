@@ -200,13 +200,14 @@ async function createStaffThread(channel, category, number, getMessage) {
  * @returns {Promise<number>}
  */
 async function countKeptClosedTickets(client, categoryId, userId) {
+	const { ownedBy } = require('./anonymous-member');
 	const tickets = await client.prisma.ticket.findMany({
 		orderBy: { closedAt: 'desc' },
 		select: { id: true },
 		take: 200,
 		where: {
 			categoryId,
-			createdById: userId,
+			...ownedBy(userId),
 			open: false,
 		},
 	});

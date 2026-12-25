@@ -1,3 +1,5 @@
+const { ownerId } = require('./tickets/anonymous-member');
+
 /**
  * Whether a channel (or thread) no longer exists. Other errors (e.g. a network problem) don't count.
  * @param {import('client')} client
@@ -35,6 +37,7 @@ module.exports = async client => {
 			id: true,
 			tickets: {
 				select: {
+					anonymousCreatorId: true,
 					createdById: true,
 					guildId: true,
 					id: true,
@@ -50,10 +53,10 @@ module.exports = async client => {
 		ticketCount += category.tickets.length;
 		client.tickets.$count.categories[category.id] = { total: category.tickets.length };
 		for (const ticket of category.tickets) {
-			if (client.tickets.$count.categories[category.id][ticket.createdById]) {
-				client.tickets.$count.categories[category.id][ticket.createdById]++;
+			if (client.tickets.$count.categories[category.id][ownerId(ticket)]) {
+				client.tickets.$count.categories[category.id][ownerId(ticket)]++;
 			} else {
-				client.tickets.$count.categories[category.id][ticket.createdById] = 1;
+				client.tickets.$count.categories[category.id][ownerId(ticket)] = 1;
 			}
 			/** @type {import("discord.js").Guild} */
 			const guild = client.guilds.cache.get(ticket.guildId);
@@ -74,6 +77,7 @@ module.exports = async client => {
 				orderBy: { createdAt: 'asc' },
 				select: {
 					createdAt: true,
+					anonymousCreatorId: true,
 					createdById: true,
 				},
 				where: {
@@ -83,7 +87,7 @@ module.exports = async client => {
 			});
 			cooldowns += recent.length;
 			for (const ticket of recent) {
-				const cacheKey = `cooldowns/category-member:${category.id}-${ticket.createdById}`;
+				const cacheKey = `cooldowns/category-member:${category.id}-${ownerId(ticket)}`;
 				const expiresAt = ticket.createdAt.getTime() + category.cooldown;
 				const TTL = expiresAt - Date.now();
 				await client.keyv.set(cacheKey, expiresAt, TTL);

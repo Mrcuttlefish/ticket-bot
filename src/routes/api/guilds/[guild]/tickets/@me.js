@@ -1,3 +1,4 @@
+const { ownedBy } = require('../../../../../lib/tickets/anonymous-member');
 const {
 	addMessageCounts, serializeTicket,
 } = require('../../../../../lib/tickets/portal');
@@ -13,7 +14,7 @@ module.exports.get = fastify => ({
 			include: { category: true },
 			orderBy: { createdAt: 'desc' },
 			where: {
-				createdById: req.user.id,
+				...ownedBy(req.user.id),
 				guildId: guild.id,
 			},
 		});

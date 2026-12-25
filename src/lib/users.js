@@ -49,6 +49,7 @@ const updateCommandPermissions = async (guild, token, staffRoles) => {
 	staffRoles ??= await updateStaffRoles(guild);
 	return Promise.all([
 		'Create ticket for user',
+		'anonymous',
 		'claim',
 		'force-close',
 		'move',

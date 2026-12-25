@@ -9,6 +9,9 @@
 
 const { EmbedBuilder } = require('discord.js');
 const { fillTagPlaceholders } = require('./tags');
+const {
+	creatorMention, notifyMember, placeholderMember,
+} = require('./tickets/anonymous-member');
 
 /**
  * The rules whose deadline is in (since, now], in the order they're due.
@@ -59,6 +62,7 @@ async function runAutomations(client, now = Date.now()) {
 
 	const tickets = await client.prisma.ticket.findMany({
 		select: {
+			anonymousCreatorId: true,
 			automatedAt: true,
 			categoryId: true,
 			createdAt: true,
@@ -119,8 +123,11 @@ async function runAutomations(client, now = Date.now()) {
 						client.log.warn(`Automation in category ${ticket.categoryId} uses the "${rule.tag}" tag, which doesn't exist`);
 						continue;
 					}
-					const creator = await channel.guild.members.fetch(ticket.createdById).catch(() => null);
-					await channel.send({
+					const getMessage = client.i18n.getLocale(ticket.guild.locale);
+					const creator = ticket.anonymousCreatorId
+						? placeholderMember(getMessage)
+						: await channel.guild.members.fetch(ticket.createdById).catch(() => null);
+					const payload = {
 						// only the creator is mentioned, never roles or everyone
 						allowedMentions: { users: [ticket.createdById] },
 						embeds: [
@@ -130,13 +137,15 @@ async function runAutomations(client, now = Date.now()) {
 									channel,
 									guild: channel.guild,
 									ticket: {
-										createdById: ticket.createdById,
+										creator: creatorMention(ticket, getMessage),
 										number: ticket.number,
 									},
 									user: creator ?? { id: ticket.createdById },
 								})),
 						],
-					});
+					};
+					await channel.send(payload);
+					await notifyMember(client, ticket, { embeds: payload.embeds });
 					result.tagged++;
 				}
 			}
