@@ -2,6 +2,7 @@ const {
 	ApplicationCommandPermissionType,
 	PermissionsBitField,
 } = require('discord.js');
+const { ticketMembers } = require('./tickets/access');
 
 /**
  *
@@ -118,6 +119,20 @@ module.exports.isStaff = async (guild, userId) => {
 	} catch {
 		return false;
 	}
+};
+
+/**
+ * Whether any staff who can see a ticket are online.
+ * @param {import("discord.js").GuildTextBasedChannel} channel
+ * @returns {Promise<boolean>}
+ */
+module.exports.isStaffOnline = async channel => {
+	for (const member of await ticketMembers(channel)) {
+		// the presence is checked first, because it's much cheaper
+		if (member.user.bot || !member.presence || member.presence.status === 'offline') continue;
+		if (await module.exports.isStaff(channel.guild, member.id)) return true;
+	}
+	return false;
 };
 
 /**

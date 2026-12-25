@@ -1,9 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 const { logAdminEvent } = require('../../../../../lib/logging.js');
 const { iconURL } = require('../../../../../lib/misc');
-const {
-	getAverageTimes, getAverageRating,
-} = require('../../../../../lib/stats');
+const { getAverages } = require('../../../../../lib/averages');
 const ms = require('ms');
 
 module.exports.delete = fastify => ({
@@ -48,7 +46,9 @@ module.exports.get = fastify => ({
 				categories,
 				tags,
 				tickets,
-				closedTickets,
+				{
+					avgRating, avgResolutionTime, avgResponseTime,
+				},
 			] = await Promise.all([
 				client.prisma.category.findMany({
 					select: {
@@ -60,29 +60,8 @@ module.exports.get = fastify => ({
 				}),
 				client.prisma.tag.count({ where: { guildId: id } }),
 				client.prisma.ticket.count({ where: { guildId: id } }),
-				client.prisma.ticket.findMany({
-					select: {
-						closedAt: true,
-						createdAt: true,
-						feedback: { select: { rating: true } },
-						firstResponseAt: true,
-					},
-					where: {
-						firstResponseAt: { not: null },
-						guildId: id,
-						open: false,
-					},
-				}),
-				client.prisma.user.aggregate({
-					_count: true,
-					_sum: { messageCount: true },
-				}),
+				getAverages(client.prisma, { guildId: id }),
 			]);
-			const {
-				avgResolutionTime,
-				avgResponseTime,
-			} = await getAverageTimes(closedTickets);
-			const avgRating = await getAverageRating(closedTickets);
 
 			cached = {
 				createdAt: settings.createdAt,

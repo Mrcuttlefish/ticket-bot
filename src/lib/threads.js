@@ -69,7 +69,6 @@ const poolSizes = {
 	crypto: .5,
 	export: .33,
 	import: .33,
-	stats: .25,
 	transcript: .5,
 };
 const created = {};

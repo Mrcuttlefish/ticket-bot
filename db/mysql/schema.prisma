@@ -275,6 +275,7 @@ model Ticket {
   questionAnswers     QuestionAnswer[]
 
   @@unique([guildId, number])
+  @@index([channelDeleteAt])
   @@map("tickets")
 }
 

@@ -5,6 +5,9 @@
 
 const durationsMiddleware = require('./middleware/prisma-durations');
 const sqliteMiddleware = require('./middleware/prisma-sqlite');
+const { forgetGuildSettings } = require('./guild-settings');
+
+const READS = /^(find|count|aggregate|groupBy)/;
 
 /**
  * Run a chain of `(params, next)` middlewares around a query; the first middleware is the outermost.
@@ -50,14 +53,20 @@ function extendPrisma(prisma, provider) {
 		name: 'discord-tickets',
 		query: {
 			$allModels: {
-				$allOperations: ({
+				$allOperations: async ({
 					model, operation, args, query,
-				}) => runMiddlewares(middlewares, {
-					args,
-					model,
-					operation,
-					query,
-				}),
+				}) => {
+					try {
+						return await runMiddlewares(middlewares, {
+							args,
+							model,
+							operation,
+							query,
+						});
+					} finally {
+						if (model === 'Guild' && !READS.test(operation)) forgetGuildSettings();
+					}
+				},
 			},
 		},
 	});
