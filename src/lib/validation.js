@@ -154,6 +154,7 @@ const LOG_EVENTS = [
 	'admin',
 	'message.delete',
 	'message.update',
+	'poll',
 	'ticket.claim',
 	'ticket.close',
 	'ticket.create',

@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-	PERMISSIONS, readDashboardRoles, sameDashboardRoles,
+	readDashboardRoles, sameDashboardRoles,
 } = require('../../src/lib/dashboard-permissions');
 const {
 	sanitize, schemas,
@@ -42,7 +42,7 @@ test('comparing ignores order', () => {
 test('validation: known permissions only, at least one, and up to 25 roles', () => {
 	const check = dashboardRoles => sanitize({ dashboardRoles }, schemas.guildSettings).dashboardRoles;
 	assert.deepEqual(check([]), []);
-	assert.deepEqual(check([A, role(B, 'tags')]), [role(A, ...PERMISSIONS), role(B, 'tags')]);
+	assert.deepEqual(check([A, role(B, 'tags')]), [role(A, 'general', 'categories', 'panels', 'tags', 'history'), role(B, 'tags')]);
 	for (const bad of ['x', [1], [null], ['x'], [{ id: A }], [role(A)], [role(A, 'admin')], [role(A, 'tags', 1)], [role('x', 'tags')]]) {
 		assert.throws(() => check(bad), /Invalid value for "dashboardRoles/, JSON.stringify(bad));
 	}

@@ -46,6 +46,8 @@ const models = [
 	'archivedRole',
 	'archivedUser',
 	'archivedMessage',
+	'poll',
+	'pollVote',
 ];
 
 const dump = await Promise.all(

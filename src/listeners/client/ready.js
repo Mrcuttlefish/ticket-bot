@@ -134,6 +134,11 @@ module.exports = class extends Listener {
 		// delete the kept channels of closed tickets when their time is up (categories' keepClosedFor)
 		startJob(client, 'expired channels', () => deleteExpiredChannels(client), ms('1m'), { now: true });
 
+		// close polls when their time is up
+		const closePolls = () => client.polls.closeExpired().catch(error => client.log.error(error));
+		closePolls();
+		setInterval(closePolls, ms('1m'));
+
 		if (process.env.PUBLIC_BOT === 'true') {
 			client.log.notice('Inactivity warnings and auto-close features are disabled');
 			client.log.warn('Unset PUBLIC_BOT to re-enable stale ticket handling');

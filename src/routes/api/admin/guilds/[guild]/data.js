@@ -18,5 +18,5 @@ module.exports.get = fastify => ({
 			});;
 		}
 	},
-	onRequest: [fastify.authenticate, fastify.canManage('general', 'categories', 'panels')],
+	onRequest: [fastify.authenticate, fastify.canManage('general', 'categories', 'panels', 'polls')],
 });

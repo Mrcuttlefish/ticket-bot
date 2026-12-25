@@ -6,6 +6,9 @@ const pkg = require('../../../../../../package.json');
 const { pools } = require('../../../../../lib/threads');
 const { forgetGuildSettings } = require('../../../../../lib/guild-settings');
 const {
+	parsePoll, takePolls, writePolls,
+} = require('../../../../../lib/polls/transfer');
+const {
 	escapeHTML, checkTagPattern,
 } = require('../../../../../lib/security');
 const {
@@ -260,11 +263,56 @@ async function readImport({
 	}
 	userLog.success(`Checked settings.json and ${tickets.length} tickets`);
 
+	const polls = await readPolls({
+		client,
+		files,
+		guild,
+		userLog,
+	});
+
 	return {
 		categories,
+		polls,
 		settings,
 		tickets,
 	};
+}
+
+/**
+ * Read and check the polls (exports from before polls existed don't have any). Polls that this server already has are
+ * left out, because this server's own polls are kept (see writeImport).
+ * @param {object} options see readImport
+ */
+async function readPolls({
+	client, files, guild, userLog,
+}) {
+	const file = files.find(f => f.path === 'polls.jsonl');
+	if (!file) return [];
+	const lines = createInterface({
+		crlfDelay: Infinity,
+		input: file.stream(),
+	});
+	const polls = new Map();
+	let lineNumber = 0;
+	for await (const line of lines) {
+		lineNumber++;
+		if (!line.trim()) continue;
+		let entry;
+		try {
+			entry = parsePoll(line, channelId => inGuild(guild, channelId));
+		} catch (error) {
+			throw new Error(`polls.jsonl line ${lineNumber}: ${error.message}`);
+		}
+		if (polls.has(entry.poll.id)) throw new Error(`polls.jsonl has poll ${entry.poll.id} more than once`);
+		polls.set(entry.poll.id, entry);
+	}
+	const existing = await client.prisma.poll.findMany({
+		select: { id: true },
+		where: { id: { in: [...polls.keys()] } },
+	});
+	for (const { id } of existing) polls.delete(id);
+	if (existing.length > 0) userLog.info(`Skipped ${existing.length} polls that are already stored on this instance`);
+	return [...polls.values()];
 }
 
 /**
@@ -274,6 +322,7 @@ async function readImport({
  * @param {Awaited<ReturnType<typeof readImport>>} plan
  */
 async function writeImport(tx, id, plan) {
+	const ownPolls = await takePolls(tx, id); // who voted in them must not be lost
 	// deleteMany so importing into a guild with no settings row yet doesn't fail; deleting the guild deletes its
 	// categories, tickets and everything else (cascades)
 	await tx.guild.deleteMany({ where: { id } });
@@ -286,6 +335,7 @@ async function writeImport(tx, id, plan) {
 		// select ID so it doesn't return everything else
 		select: { id: true },
 	});
+	await writePolls(tx, id, [...ownPolls, ...plan.polls]);
 	const categoryMap = new Map();
 	for (const category of plan.categories) {
 		const created = await tx.category.create({
@@ -460,7 +510,7 @@ module.exports.post = fastify => ({
 			for (const category of plan.categories) {
 				userLog.info(`"${category.data.name}" ID ${category.oldId} -> ${category.newId}`);
 			}
-			userLog.success(`Imported general settings, ${plan.settings.tags.length} tags, ${plan.categories.length} categories and ${plan.tickets.length} tickets`);
+			userLog.success(`Imported general settings, ${plan.settings.tags.length} tags, ${plan.categories.length} categories, ${plan.tickets.length} tickets and ${plan.polls.length} polls`);
 
 			// the old categories (and their staff roles), tags and tickets are gone
 			const staffRoles = await updateStaffRoles(guild);
