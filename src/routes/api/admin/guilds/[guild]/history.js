@@ -3,6 +3,8 @@
  * Filter with `type` (settings, category, panel, question, tag) and page with `before` (an entry's id).
  */
 
+const { DESTINATIONS } = require('../../../../../lib/dashboard-roles');
+
 const TARGET_TYPES = ['category', 'panel', 'question', 'settings', 'tag'];
 
 module.exports.get = fastify => ({
@@ -29,6 +31,9 @@ module.exports.get = fastify => ({
 				...(type && { targetType: type }),
 			},
 		});
+		// without the general permission, the settings page hides where tickets go (the webhook's URL can be a secret) and
+		// who has access, so the history does too
+		const hidden = req.dashboardPermissions.includes('general') ? [] : [...DESTINATIONS, 'dashboardRoles'];
 		const guild = client.guilds.cache.get(guildId);
 		const users = new Map();
 		for (const { userId } of entries) {
@@ -45,7 +50,7 @@ module.exports.get = fastify => ({
 		return {
 			entries: entries.slice(0, limit).map(entry => ({
 				action: entry.action,
-				changes: entry.changes ?? [],
+				changes: (entry.changes ?? []).filter(({ field }) => entry.targetType !== 'settings' || !hidden.includes(field)),
 				createdAt: entry.createdAt,
 				id: entry.id,
 				target: {
@@ -58,5 +63,5 @@ module.exports.get = fastify => ({
 			next: entries.length > limit ? entries[limit - 1].id : null,
 		};
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('history')],
 });

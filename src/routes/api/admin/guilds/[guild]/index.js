@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 const { logAdminEvent } = require('../../../../../lib/logging.js');
 const { iconURL } = require('../../../../../lib/misc');
+const { PERMISSIONS } = require('../../../../../lib/dashboard-permissions');
 const {
 	getAverageTimes, getAverageRating,
 } = require('../../../../../lib/stats');
@@ -111,8 +112,10 @@ module.exports.get = fastify => ({
 			// not cached (they depend on the viewer, and ownership can change); the dashboard only offers export and
 			// import to those who can use them (see the isOwner hook)
 			canManageData: client.supers.includes(req.user.id) || guild?.ownerId === req.user.id,
+			// the parts of the settings the viewer can use (all of them with Manage Server)
+			dashboardPermissions: req.dashboardPermissions,
 			ownerId: guild?.ownerId ?? null,
-			// dashboard roles are for settings only: no ticket statistics (see users.js hasDashboardRole)
+			// dashboard roles are for settings only: no ticket statistics (see users.js getDashboardPermissions)
 			stats: req.viaDashboardRole
 				? {
 					categories: cached.stats.categories.map(category => ({
@@ -126,5 +129,5 @@ module.exports.get = fastify => ({
 			viaDashboardRole: req.viaDashboardRole === true,
 		};
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage(...PERMISSIONS)],
 });

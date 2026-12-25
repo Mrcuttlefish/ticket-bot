@@ -27,7 +27,7 @@ module.exports.delete = fastify => ({
 
 		return tag;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('tags')],
 });
 
 module.exports.get = fastify => ({
@@ -42,7 +42,7 @@ module.exports.get = fastify => ({
 
 		return tag;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('tags')],
 });
 
 module.exports.patch = fastify => ({
@@ -83,5 +83,5 @@ module.exports.patch = fastify => ({
 
 		return tag;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('tags')],
 });

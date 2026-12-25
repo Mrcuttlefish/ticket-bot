@@ -2,6 +2,9 @@ const {
 	ApplicationCommandPermissionType,
 	PermissionsBitField,
 } = require('discord.js');
+const {
+	PERMISSIONS, readDashboardRoles,
+} = require('./dashboard-permissions');
 
 /**
  *
@@ -141,19 +144,20 @@ module.exports.getPrivilegeLevel = async member => {
 };
 
 /**
- * Whether a member has one of the server's dashboard roles (`guild.dashboardRoles`), which let them change the
- * server's settings in the dashboard without Manage Server. Settings only: they can't read tickets or statistics
- * through the admin API, choose staff roles, delete a category that has tickets, export or import (owner only),
- * reset the server's data, or change the dashboard roles themselves.
+ * What a member's dashboard roles (`guild.dashboardRoles`) let them do in the dashboard without Manage Server: the
+ * permissions of all their roles together (see dashboard-permissions.js), or none. Settings only: they can't read
+ * tickets or statistics through the admin API, choose staff roles, delete a category that has tickets, export or
+ * import (owner only), reset the server's data, or change the dashboard roles themselves.
  * @param {import("discord.js").GuildMember} member
- * @returns {Promise<boolean>}
+ * @returns {Promise<string[]>}
  */
-module.exports.hasDashboardRole = async member => {
-	if (!member) return false;
-	const settings = await member.guild.client.prisma.guild.findUnique({
+module.exports.getDashboardPermissions = async member => {
+	if (!member) return [];
+	const { guild } = member;
+	const settings = await guild.client.prisma.guild.findUnique({
 		select: { dashboardRoles: true },
-		where: { id: member.guild.id },
+		where: { id: guild.id },
 	});
-	const roles = Array.isArray(settings?.dashboardRoles) ? settings.dashboardRoles : [];
-	return roles.some(id => id !== member.guild.id && member.roles.cache.has(id));
+	const roles = readDashboardRoles(settings?.dashboardRoles, id => id !== guild.id && member.roles.cache.has(id));
+	return PERMISSIONS.filter(permission => roles.some(role => role.permissions.includes(permission)));
 };

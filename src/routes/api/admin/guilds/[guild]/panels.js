@@ -229,5 +229,5 @@ module.exports.post = fastify => ({
 
 		return true;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('panels')],
 });

@@ -6,8 +6,9 @@ const { short } = require('leeks.js');
 const { join } = require('path');
 const { files } = require('node-dir');
 const {
-	getPrivilegeLevel, hasDashboardRole,
+	getDashboardPermissions, getPrivilegeLevel,
 } = require('../users');
+const { PERMISSIONS } = require('../dashboard-permissions');
 const { format } = require('util');
 
 /**
@@ -92,9 +93,10 @@ module.exports = async function buildApp(client) {
 	/**
 	 * @param {number} level
 	 * @param {object} [options]
-	 * @param {boolean} [options.dashboardRoles] whether the server's dashboard roles count as Manage Server (level 2)
+	 * @param {string[]} [options.dashboard] dashboard permissions that also let a member in, without the level (any one
+	 * of them is enough)
 	 */
-	const requirePrivilege = (level, { dashboardRoles = false } = {}) => async (req, res) => {
+	const requirePrivilege = (level, { dashboard = [] } = {}) => async (req, res) => {
 		try {
 			const userId = req.user.id;
 			const guildId = req.params.guild;
@@ -124,12 +126,17 @@ module.exports = async function buildApp(client) {
 			}
 			const guildMember = await guild.members.fetch(userId);
 			const privilege = await getPrivilegeLevel(guildMember);
-			// members with one of the server's dashboard roles can change settings (Ticket Tool parity, P3), but
-			// nothing that needs the real permission (see users.js hasDashboardRole)
+			// members with a dashboard role can use the parts of the settings its permissions open, but nothing that
+			// needs the real permission (see users.js getDashboardPermissions)
 			req.viaDashboardRole = false;
-			if (privilege < level && dashboardRoles && level === 2 && await hasDashboardRole(guildMember)) {
-				req.viaDashboardRole = true;
-				return;
+			req.dashboardPermissions = PERMISSIONS;
+			if (privilege < level && dashboard.length) {
+				const permissions = await getDashboardPermissions(guildMember);
+				if (dashboard.some(permission => permissions.includes(permission))) {
+					req.viaDashboardRole = true;
+					req.dashboardPermissions = permissions;
+					return;
+				}
 			}
 			if (privilege < level) {
 				return res.code(403).send({
@@ -149,7 +156,16 @@ module.exports = async function buildApp(client) {
 			});
 		}
 	};
-	fastify.decorate('isAdmin', requirePrivilege(2, { dashboardRoles: true }));
+	/**
+	 * Manage Server, or a dashboard role with at least one of these permissions
+	 * @param {...string} permissions
+	 */
+	fastify.decorate('canManage', (...permissions) => {
+		// a typo would quietly lock dashboard roles out
+		const unknown = permissions.filter(permission => !PERMISSIONS.includes(permission));
+		if (!permissions.length || unknown.length) throw new Error(`Unknown dashboard permissions: "${unknown.join(', ')}"`);
+		return requirePrivilege(2, { dashboard: permissions });
+	});
 	// Manage Server itself, for things dashboard roles can't do (reading tickets and statistics, resetting the
 	// server's data); dashboard roles are for settings only
 	fastify.decorate('isManager', requirePrivilege(2));
