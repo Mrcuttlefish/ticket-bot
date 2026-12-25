@@ -316,6 +316,7 @@ async function writeImport(tx, id, plan) {
 async function forgetCachedData(client, id, plan) {
 	// ticket numbers continue from the imported tickets' (a stale number would clash with an imported ticket)
 	delete client.tickets.$numbers[id];
+	client.tickets.archiver.forget();
 	const categoryIds = [
 		...(plan.before?.categories ?? []).map(category => category.id),
 		...plan.categories.map(category => category.newId),

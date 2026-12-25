@@ -1,8 +1,16 @@
 const { expose } = require('threads/worker');
-const { decrypt } = require('../crypto');
+const {
+	decrypt, prepare,
+} = require('../crypto');
 const { embedToText } = require('../tickets/embed-text');
 
-function getTranscript(ticket) {
+async function getTranscript(ticket) {
+	await prepare([
+		...ticket.archivedUsers.flatMap(user => [user.displayName, user.username]),
+		...ticket.archivedMessages.map(message => message.content),
+	]);
+	const users = new Map(ticket.archivedUsers.map(user => [user.userId, user]));
+
 	ticket.claimedBy = ticket.archivedUsers.find(u => u.userId === ticket.claimedById);
 	ticket.closedBy = ticket.archivedUsers.find(u => u.userId === ticket.closedById);
 	ticket.createdBy = ticket.archivedUsers.find(u => u.userId === ticket.createdById);
@@ -18,7 +26,7 @@ function getTranscript(ticket) {
 	});
 
 	ticket.archivedMessages.forEach((message, i) => {
-		message.author = ticket.archivedUsers.find(u => u.userId === message.authorId);
+		message.author = users.get(message.authorId);
 		message.content = JSON.parse(decrypt(message.content));
 		message.text = message.content.content?.replace(/\n/g, '\n\t') ?? '';
 		message.content.attachments?.forEach(a => (message.text += '\n\t' + a.url));
@@ -32,7 +40,8 @@ function getTranscript(ticket) {
 		return answer;
 	});
 
-	ticket.pinnedMessageIds = ticket.pinnedMessageIds.map(id => ticket.archivedMessages.find(message => message.id === id)?.number);
+	const numbers = new Map(ticket.archivedMessages.map(message => [message.id, message.number]));
+	ticket.pinnedMessageIds = ticket.pinnedMessageIds.map(id => numbers.get(id));
 
 	return ticket;
 }

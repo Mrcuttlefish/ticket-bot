@@ -349,18 +349,25 @@ async function refreshAttachments(client, attachments) {
 /**
  * Turn archived messages into the API's message shape.
  * @param {import('client')} client
- * @param {object} ticket a ticket row with `category`, `archivedUsers` and `archivedRoles`
+ * @param {object} ticket a ticket row with `category`
  * @param {object[]} messages archived message rows
  * @returns {Promise<object[]>}
  */
 async function serializeMessages(client, ticket, messages) {
-	const roles = new Map(ticket.archivedRoles.map(r => [r.roleId, r]));
-	const users = new Map(await Promise.all(ticket.archivedUsers.map(async u => [u.userId, {
+	// only the authors of these messages, not everyone who was ever mentioned in the ticket
+	const archivedUsers = await client.prisma.archivedUser.findMany({
+		include: { role: true },
+		where: {
+			ticketId: ticket.id,
+			userId: { in: [...new Set(messages.map(message => message.authorId))] },
+		},
+	});
+	const users = new Map(await Promise.all(archivedUsers.map(async u => [u.userId, {
 		avatar: u.avatar,
 		bot: u.bot,
 		displayName: u.displayName ? await decrypt(u.displayName) : null,
 		id: u.userId,
-		roleColour: roles.get(u.roleId)?.colour ? `#${roles.get(u.roleId).colour}` : null,
+		roleColour: u.role?.colour ? `#${u.role.colour}` : null,
 		username: await decrypt(u.username),
 	}])));
 	const hideStaff = ticket.category?.anonymous;

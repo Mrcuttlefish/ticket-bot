@@ -781,7 +781,7 @@ module.exports = class TicketManager {
 
 			// the opening message was sent before the ticket existed, so messageCreate couldn't archive it (upstream #504)
 			if (resolveCategorySettings(category.guild, category).archive) {
-				this.archiver.saveMessage(ticket.id, sent).catch(error => this.client.log.error(error));
+				this.track(this.archiver.saveMessage(ticket.id, sent));
 			}
 			this.$count.categories[categoryId].total++;
 			this.$count.categories[categoryId][creator.id]++;
