@@ -3,6 +3,9 @@ const {
 	ApplicationCommandOptionType, MessageFlags,
 } = require('discord.js');
 const { grantAccess } = require('../../lib/tickets/access');
+const {
+	actorMention, actorTag,
+} = require('../../lib/tickets/anonymous');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { logTicketEvent } = require('../../lib/logging');
 
@@ -97,7 +100,7 @@ module.exports = class AddSlashCommand extends SlashCommand {
 		const ticketChannel = client.channels.cache.get(ticket.id) ?? await interaction.guild.channels.fetch(ticket.id);
 		const member = interaction.options.getMember('member', true);
 
-		await grantAccess(ticketChannel, member, `${interaction.user.tag} added ${member.user.tag} to the ticket`);
+		await grantAccess(ticketChannel, member, `${actorTag(ticket, interaction.user)} added ${member.user.tag} to the ticket`);
 
 		await ticketChannel.send({
 			embeds: [
@@ -105,7 +108,7 @@ module.exports = class AddSlashCommand extends SlashCommand {
 					.setColor(ticket.guild.primaryColour)
 					.setDescription(getMessage('commands.slash.add.added', {
 						added: member.toString(),
-						by: interaction.member.toString(),
+						by: actorMention(ticket, interaction.user.id, getMessage),
 					})),
 			],
 		});

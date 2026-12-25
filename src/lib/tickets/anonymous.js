@@ -6,9 +6,11 @@
  *
  * Nobody can see who the staff member was through Discord, the portal or transcripts, staff and admins included.
  * The real author is kept where only someone with access to the bot's server can read it (and in the owner's server
- * export), so abuse can still be traced: `realAuthorId` of the archived message, whose author is a placeholder, and a
- * line in the bot's own log (console and log files). Messages archived before `realAuthorId` existed have their real
- * author, so in anonymous categories authors are also hidden when they're read.
+ * export), so abuse can still be traced: the AnonymousReply row of each message (also when the archive is off),
+ * `realAuthorId` of the archived message, whose author is a placeholder, and a line in the bot's own log (console and
+ * log files). Messages archived before `realAuthorId` existed have their real author, and tickets have who claimed and
+ * closed them, so these are hidden when they're read, in every ticket that is or was in an anonymous category
+ * (hidesStaff).
  * Anonymised: relayed messages, transcripts, the portal API, the log channel, the claim, release and close request
  * messages, and the "closed by" field in the closing DM.
  *
@@ -33,6 +35,64 @@ const WEB_NONCE_PREFIX = 'web';
 const STAFF_ID = '0';
 const ANONYMOUS_MEMBER_ID = '1';
 const PLACEHOLDER_IDS = new Set([STAFF_ID, ANONYMOUS_MEMBER_ID]);
+
+/**
+ * Whether staff are anonymous in a ticket: its category is anonymous now, or was at any time while the ticket was in it
+ * (`ticket.anonymousStaff`), so changing the category or moving the ticket never shows who answered it.
+ * Use this for everything that shows who did something. Whether new messages are relayed only depends on the category
+ * (shouldRelay).
+ * @param {{ anonymousStaff?: boolean, category?: { anonymous?: boolean } | null }} ticket
+ * @returns {boolean}
+ */
+const hidesStaff = ticket => Boolean(ticket.category?.anonymous || ticket.anonymousStaff);
+
+/**
+ * Whether a member's name must be hidden when they do something in a ticket (the ticket's creator is always named).
+ * @param {object} ticket
+ * @param {string} userId
+ * @returns {boolean}
+ */
+const isHiddenStaff = (ticket, userId) => hidesStaff(ticket) && userId !== ticket.createdById;
+
+/**
+ * Who did something in a ticket, for messages in it.
+ * @param {object} ticket
+ * @param {string} userId
+ * @param {(key: string) => string} getMessage
+ * @returns {string} a mention, or "Staff"
+ */
+const actorMention = (ticket, userId, getMessage) => (isHiddenStaff(ticket, userId) ? getMessage('ticket.anonymous.staff') : `<@${userId}>`);
+
+/**
+ * Who did something in a ticket, for the reasons in Discord's audit log (other staff can read it).
+ * @param {object} ticket
+ * @param {import('discord.js').User} user
+ * @returns {string}
+ */
+const actorTag = (ticket, user) => (isHiddenStaff(ticket, user.id) ? 'staff' : user.tag);
+
+/**
+ * Remember who really sent an anonymous reply, by the ID of the message people can see. This doesn't depend on the
+ * archive, which can be turned off (and has the original's ID, for relayed messages). Never show it.
+ * @param {import('client')} client
+ * @param {{ messageId: string, ticketId: string, userId: string }} options
+ */
+async function recordAuthor(client, {
+	messageId, ticketId, userId,
+}) {
+	try {
+		await client.prisma.anonymousReply.create({
+			data: {
+				id: messageId,
+				ticketId,
+				userId,
+			},
+		});
+	} catch (error) {
+		client.log.warn(`Failed to save who sent anonymous reply ${messageId} in ticket ${ticketId}: ${userId}`);
+		client.log.error(error);
+	}
+}
 
 /**
  * @param {object} options
@@ -180,6 +240,11 @@ async function sendAnonymousReply(client, {
 	});
 	// the real author is only written to the bot's own log, never to Discord
 	client.log.info.tickets(`Anonymous ${viaWeb ? 'web ' : ''}reply ${sent.id} in ticket ${ticket.id} was sent by ${member.user.tag} (${member.id})`);
+	await recordAuthor(client, {
+		messageId: sent.id,
+		ticketId: ticket.id,
+		userId: member.id,
+	});
 	if (viaWeb || resolveCategorySettings(settings, ticket.category).archive) {
 		await archiveBotMessage(client, {
 			authorId: STAFF_ID,
@@ -228,6 +293,7 @@ async function sendAnonymousReply(client, {
  */
 function stripIdentities(ticket) {
 	delete ticket.anonymousCreatorId;
+	delete ticket.anonymousReplies;
 	for (const message of ticket.archivedMessages ?? []) delete message.realAuthorId;
 	return ticket;
 }
@@ -266,6 +332,11 @@ async function relayMessage(client, message, settings, getMessage) {
 	});
 	// the real author is only written to the bot's own log, never to Discord
 	client.log.info.tickets(`Anonymous message ${message.id} in ticket ${message.channel.id} was sent by ${message.author.tag} (${message.author.id})`);
+	await recordAuthor(client, {
+		messageId: relay.id,
+		ticketId: message.channel.id,
+		userId: message.author.id,
+	});
 	// the archived original must not be marked as deleted
 	client.tickets.$relayed.add(message.id);
 	await message.delete().catch(error => {
@@ -306,7 +377,7 @@ function anonymiseTranscript(ticket, staffName) {
  * creator are kept.
  * Works on rows with or without archived data; `archivedUsers` must already be decrypted.
  * @param {object} ticket a ticket row; staff aren't hidden unless `anonymous` is true
- * @param {boolean} anonymous whether the ticket's category is anonymous
+ * @param {boolean} anonymous whether staff are anonymous in the ticket (hidesStaff)
  * @param {string} [staffName]
  * @returns {object} the same ticket
  */
@@ -347,9 +418,13 @@ module.exports = {
 	PLACEHOLDER_IDS,
 	STAFF_ID,
 	WEB_NONCE_PREFIX,
+	actorMention,
+	actorTag,
 	anonymiseTicketRow,
 	anonymiseTranscript,
 	archiveBotMessage,
+	hidesStaff,
+	isHiddenStaff,
 	isMemberMessage,
 	isRelay,
 	isWebReply,

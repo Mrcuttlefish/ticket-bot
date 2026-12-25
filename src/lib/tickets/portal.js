@@ -8,7 +8,7 @@
  * - staff can see tickets in the categories they're staff for, except open tickets that someone else claimed in a
  *   category that hides claimed tickets
  * - anyone else can only see tickets they created
- * - in anonymous categories (anonymous.js), staff authors are shown as a fixed "Staff" author to everyone, staff
+ * - in tickets that are or were in an anonymous category (anonymous.js), staff authors are shown as a fixed "Staff" author to everyone, staff
  *   included; the real author is only in the database (and the bot's log files)
  * - members who opened a ticket anonymously (anonymous-member.js) are shown as a fixed author too, also to staff
  */
@@ -19,6 +19,7 @@ const { pools } = require('../threads');
 const {
 	normaliseComponents, normaliseEmbeds,
 } = require('./archive-content');
+const { hidesStaff } = require('./anonymous');
 
 const { crypto } = pools;
 
@@ -280,7 +281,7 @@ async function serializeTicket(ticket) {
 		if (!id) return id;
 		// in tickets opened anonymously, `createdById` is the bot
 		if (id === ticket.createdById) return ticket.anonymousCreatorId ? ANONYMOUS_MEMBER.id : id;
-		return ticket.category?.anonymous ? STAFF_AUTHOR.id : id;
+		return hidesStaff(ticket) ? STAFF_AUTHOR.id : id;
 	};
 	return {
 		category: serializeCategory(ticket.category),
@@ -420,7 +421,7 @@ async function serializeMessages(client, ticket, messages) {
 		roleColour: u.role?.colour ? `#${u.role.colour}` : null,
 		username: await decrypt(u.username),
 	}])));
-	const hideStaff = ticket.category?.anonymous;
+	const hideStaff = hidesStaff(ticket);
 
 	const serialized = await Promise.all(messages.map(async message => {
 		let content = {};

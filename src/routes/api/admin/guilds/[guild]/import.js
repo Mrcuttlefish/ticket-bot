@@ -4,7 +4,9 @@ const { createInterface } = require('node:readline');
 const { ChannelType } = require('discord.js');
 const pkg = require('../../../../../../package.json');
 const { pools } = require('../../../../../lib/threads');
-const { forgetGuildSettings } = require('../../../../../lib/guild-settings');
+const {
+	findCached, forgetGuildData,
+} = require('../../../../../lib/guild-cache');
 const {
 	parsePoll, takePolls, writePolls,
 } = require('../../../../../lib/polls/transfer');
@@ -260,6 +262,8 @@ async function readImport({
 	for (const [ticket] of tickets) {
 		// tickets can only reference other tickets from the same import
 		if (ticket.referencesTicket && !importedIds.has(ticket.referencesTicket.connect.id)) delete ticket.referencesTicket;
+		// exports from before staff stayed anonymous in a ticket: the same as the database migration
+		ticket.anonymousStaff ??= Boolean(categories.find(c => c.oldId === ticket.category?.connect.id)?.data.anonymous);
 	}
 	userLog.success(`Checked settings.json and ${tickets.length} tickets`);
 
@@ -361,34 +365,6 @@ async function writeImport(tx, id, plan) {
 	if (messages.length > 0) await tx.archivedMessage.createMany({ data: messages });
 }
 
-/**
- * Forget what the bot has cached about a server's data after an import replaced it.
- * @param {import('client')} client
- * @param {string} id the guild
- * @param {object} plan the import (see readImport), with `before`: the server's categories and open tickets
- */
-async function forgetCachedData(client, id, plan) {
-	// ticket numbers continue from the imported tickets' (a stale number would clash with an imported ticket)
-	delete client.tickets.$numbers[id];
-	client.tickets.archiver.forget();
-	forgetGuildSettings(); // the writes were in a transaction, so the old settings could be read until it ended
-	const categoryIds = [
-		...(plan.before?.categories ?? []).map(category => category.id),
-		...plan.categories.map(category => category.newId),
-	];
-	for (const categoryId of categoryIds) {
-		delete client.tickets.$count.categories[categoryId]; // open tickets are counted again
-		await client.keyv.delete(`cache/category+guild+questions:${categoryId}`);
-	}
-	const ticketIds = [
-		...(plan.before?.tickets ?? []).map(ticket => ticket.id),
-		...plan.tickets.filter(([ticket]) => ticket.open !== false).map(([ticket]) => ticket.id),
-	];
-	for (const ticketId of ticketIds) await client.keyv.delete(`cache/ticket+category+feedback+guild:${ticketId}`);
-	await client.keyv.delete(`cache/guild-tags:${id}`);
-	await client.keyv.delete(`cache/stats/guild:${id}`);
-}
-
 // put would be better but forms can only get or post
 module.exports.post = fastify => ({
 	/**
@@ -458,6 +434,7 @@ module.exports.post = fastify => ({
 			// new Discord categories for ticket categories whose category isn't in this server (e.g. a backup of
 			// another server); the only change made outside the transaction, so they're removed if it fails
 			const createdChannels = [];
+			let cached;
 			try {
 				for (const category of plan.categories.filter(c => c.needsDiscordCategory)) {
 					const channel = await guild.channels.create({
@@ -485,16 +462,7 @@ module.exports.post = fastify => ({
 				}
 
 				// what's cached about the old data, to forget once it's replaced
-				const before = await client.prisma.guild.findUnique({
-					select: {
-						categories: { select: { id: true } },
-						tickets: {
-							select: { id: true },
-							where: { open: true },
-						},
-					},
-					where: { id },
-				});
+				const before = await findCached(client, { guildId: id });
 
 				userLog.info('Replacing the server\'s data');
 				await client.prisma.$transaction(tx => writeImport(tx, id, plan), {
@@ -502,7 +470,7 @@ module.exports.post = fastify => ({
 					timeout: TRANSACTION_TIMEOUT + plan.tickets.length * TRANSACTION_TIME_PER_TICKET,
 				});
 				committed = true;
-				plan.before = before;
+				cached = before;
 			} catch (error) {
 				for (const channel of createdChannels) await channel.delete?.().catch(() => {});
 				throw Object.assign(error, { rolledBack: true });
@@ -517,7 +485,13 @@ module.exports.post = fastify => ({
 			if (req.user.accessToken) {
 				await updateCommandPermissions(guild, req.user.accessToken, staffRoles).catch(error => client.log.warn(error));
 			}
-			await forgetCachedData(client, id, plan);
+			await forgetGuildData(client, id, {
+				categoryIds: [...cached.categoryIds, ...plan.categories.map(category => category.newId)],
+				ticketIds: [
+					...cached.ticketIds,
+					...plan.tickets.filter(([ticket]) => ticket.open !== false).map(([ticket]) => ticket.id),
+				],
+			});
 			userLog.success('(DONE) All data has been imported');
 
 		} catch (error) {

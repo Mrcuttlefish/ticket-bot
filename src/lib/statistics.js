@@ -2,11 +2,12 @@
  * Statistics for the dashboard (Ticket Tool parity, P3): tickets opened and closed per day and per category, and
  * how many tickets each staff member claimed and closed, over the last `days` days (7 to 365, default 30).
  *
- * Tickets in anonymous categories are counted in the totals but never in the per-staff counts, so the statistics
+ * Tickets that are or were in anonymous categories are counted in the totals but never in the per-staff counts, so the statistics
  * can't be used to work out who answered them.
  */
 
 const ms = require('ms');
+const { hidesStaff } = require('./tickets/anonymous');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -64,7 +65,10 @@ function buildStatistics(tickets, {
 	for (const ticket of tickets) {
 		const createdAt = new Date(ticket.createdAt).getTime();
 		const closedAt = ticket.closedAt ? new Date(ticket.closedAt).getTime() : null;
-		const anonymous = categories.get(ticket.categoryId)?.anonymous === true;
+		const anonymous = hidesStaff({
+			anonymousStaff: ticket.anonymousStaff,
+			category: categories.get(ticket.categoryId),
+		});
 		if (createdAt >= since) {
 			const day = perDay.get(dayKey(createdAt));
 			if (day) day.created++;

@@ -12,7 +12,7 @@ const ExtendedEmbedBuilder = require('../../lib/embed');
 const { formatChannelName } = require('../../lib/tickets/placeholders');
 const { pools } = require('../../lib/threads');
 const {
-	ANONYMOUS_MEMBER_ID, anonymiseTranscript, stripIdentities,
+	ANONYMOUS_MEMBER_ID, anonymiseTranscript, hidesStaff, stripIdentities,
 } = require('../../lib/tickets/anonymous');
 const { ownerId } = require('../../lib/tickets/anonymous-member');
 const { TRANSCRIPT_INCLUDE } = require('../../lib/tickets/transcript-file');
@@ -183,7 +183,7 @@ module.exports = class TranscriptSlashCommand extends SlashCommand {
 		const {
 			fileName,
 			transcript,
-		} = await this.fillTemplate(ticket, { anonymise: Boolean(ticket.category.anonymous) }); // for staff too
+		} = await this.fillTemplate(ticket, { anonymise: hidesStaff(ticket) }); // for staff too
 		const attachment = new AttachmentBuilder()
 			.setFile(Buffer.from(transcript))
 			.setName(fileName);

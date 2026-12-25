@@ -5,6 +5,7 @@
  */
 
 const { AttachmentBuilder } = require('discord.js');
+const { hidesStaff } = require('./anonymous');
 
 /** What the transcript template needs */
 const TRANSCRIPT_INCLUDE = {
@@ -58,7 +59,7 @@ async function buildTranscriptAttachment(client, ticketId) {
 	const {
 		fileName,
 		transcript,
-	} = await command.fillTemplate(ticket, { anonymise: Boolean(ticket.category?.anonymous) });
+	} = await command.fillTemplate(ticket, { anonymise: hidesStaff(ticket) });
 	return new AttachmentBuilder()
 		.setFile(Buffer.from(transcript))
 		.setName(fileName);

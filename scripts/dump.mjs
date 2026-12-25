@@ -46,6 +46,7 @@ const models = [
 	'archivedRole',
 	'archivedUser',
 	'archivedMessage',
+	'anonymousReply',
 	'poll',
 	'pollVote',
 ];

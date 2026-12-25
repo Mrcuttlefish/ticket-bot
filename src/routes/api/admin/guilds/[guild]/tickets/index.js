@@ -1,5 +1,7 @@
 const { pools } = require('../../../../../../lib/threads');
-const { anonymiseTicketRow } = require('../../../../../../lib/tickets/anonymous');
+const {
+	anonymiseTicketRow, hidesStaff,
+} = require('../../../../../../lib/tickets/anonymous');
 const { crypto } = pools;
 
 module.exports.get = fastify => ({
@@ -21,7 +23,7 @@ module.exports.get = fastify => ({
 				ticket.closedReason &&= await crypto.queue(w => w.decrypt(ticket.closedReason));
 				ticket.topic &&= await crypto.queue(w => w.decrypt(ticket.topic));
 				// admins don't see who handled anonymous tickets either
-				const anonymous = Boolean(ticket.category?.anonymous);
+				const anonymous = hidesStaff(ticket);
 				delete ticket.category;
 				return anonymiseTicketRow(ticket, anonymous);
 			}),

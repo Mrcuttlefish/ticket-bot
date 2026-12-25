@@ -73,6 +73,8 @@ function importTicket(raw, guildId, categoryMap, encrypt, questionMap) {
 	ticket.openingMessageId = snowflake(ticket.openingMessageId, 'openingMessageId');
 	ticket.referencesMessageId = optionalSnowflake(ticket.referencesMessageId, 'referencesMessageId');
 	if (ticket.anonymousCreatorId) ticket.anonymousCreatorId = snowflake(ticket.anonymousCreatorId, 'anonymousCreatorId');
+	// left out by exports from before it existed (see readImport)
+	if (raw.anonymousStaff !== undefined) ticket.anonymousStaff = raw.anonymousStaff === true;
 	ticket.closedReason &&= encrypt(ticket.closedReason);
 	ticket.topic &&= encrypt(ticket.topic);
 
@@ -87,6 +89,17 @@ function importTicket(raw, guildId, categoryMap, encrypt, questionMap) {
 	ticket.createdBy = userRef(snowflake(raw.createdById, 'createdById'));
 	if (raw.claimedById) ticket.claimedBy = userRef(snowflake(raw.claimedById, 'claimedById'));
 	if (raw.closedById) ticket.closedBy = userRef(snowflake(raw.closedById, 'closedById'));
+
+	// who really sent the anonymous replies
+	if (raw.anonymousReplies?.length) {
+		ticket.anonymousReplies = {
+			create: raw.anonymousReplies.map(reply => ({
+				...pick(reply, ['createdAt']),
+				id: snowflake(reply?.id, 'anonymous reply id'),
+				userId: snowflake(reply?.userId, 'anonymous reply userId'),
+			})),
+		};
+	}
 
 	// archived data: copy scalar fields only; `ticketId` is implied by the nested create
 	ticket.archivedChannels = { create: (raw.archivedChannels ?? []).map(c => pick(c, ['channelId', 'createdAt', 'name'])) };

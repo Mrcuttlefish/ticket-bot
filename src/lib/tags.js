@@ -8,7 +8,8 @@
  * @param {string} content
  * @param {object} context
  * @param {{ id: string, username?: string, displayName?: string }} [context.user] who the tag is for
- * @param {{ id: string }} [context.author] who triggered the tag
+ * @param {{ id?: string, mention?: string }} [context.author] who triggered the tag; `mention` is shown instead of a
+ * mention of `id` (anonymous staff)
  * @param {{ id: string }} [context.channel]
  * @param {{ name: string }} [context.guild]
  * @param {{ number?: number, createdById?: string, creator?: string, topic?: string }} [context.ticket] `creator` is
@@ -19,7 +20,7 @@ function fillTagPlaceholders(content, {
 	author, channel, guild, ticket, user,
 } = {}) {
 	const values = {
-		'author': author && `<@${author.id}>`,
+		'author': author && (author.mention ?? `<@${author.id}>`),
 		'channel': channel && `<#${channel.id}>`,
 		'server': guild?.name,
 		'ticket.creator': ticket?.creator ?? (ticket?.createdById && `<@${ticket.createdById}>`),

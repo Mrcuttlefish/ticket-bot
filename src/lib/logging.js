@@ -4,6 +4,7 @@ const {
 } = require('discord.js');
 const { diff: getDiff } = require('object-diffy');
 const ShortUniqueId = require('short-unique-id');
+const { hidesStaff } = require('./tickets/anonymous');
 
 const uid = new ShortUniqueId();
 
@@ -279,7 +280,7 @@ async function logTicketEvent(client, {
 	if (!ticket.guild.logChannel) return;
 	if (!(await shouldLog(client, ticket.guild.id, `ticket.${action}`))) return;
 	// in anonymous tickets, the log channel shows "Staff" (or "Anonymous member"); the real name is only in the bot's own log (above)
-	const anonymous = anonymousMember || (ticket.category?.anonymous && userId !== ticket.createdById && userId !== client.user.id);
+	const anonymous = anonymousMember || (hidesStaff(ticket) && userId !== ticket.createdById && userId !== client.user.id);
 	const channel = guildChannel(client, ticket.guild.id, ticket.guild.logChannel);
 	if (!channel) return;
 	const colour = action === 'create'
@@ -351,7 +352,7 @@ async function logMessageEvent(client, {
 			? 'DarkPurple' : 'Default';
 	const getMessage = client.i18n.getLocale(ticket.guild.locale);
 	// in anonymous tickets, staff are "Staff" in the log channel; the real name is only in the bot's own log (above)
-	const hide = id => Boolean(ticket.category?.anonymous && id && id !== ticket.createdById && id !== client.user.id);
+	const hide = id => Boolean(hidesStaff(ticket) && id && id !== ticket.createdById && id !== client.user.id);
 	const staffName = getMessage('ticket.anonymous.staff');
 	const i18nOptions = {
 		user: hide(executor?.user.id) ? staffName : `<@${executor?.user.id}>`,
