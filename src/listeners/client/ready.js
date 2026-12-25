@@ -144,6 +144,11 @@ module.exports = class extends Listener {
 		sweep();
 		setInterval(sweep, ms('1m'));
 
+		// close polls when their time is up
+		const closePolls = () => client.polls.closeExpired().catch(error => client.log.error(error));
+		closePolls();
+		setInterval(closePolls, ms('1m'));
+
 		if (process.env.PUBLIC_BOT === 'true') {
 			client.log.notice('Inactivity warnings and auto-close features are disabled');
 			client.log.warn('Unset PUBLIC_BOT to re-enable stale ticket handling');

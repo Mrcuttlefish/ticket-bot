@@ -22,13 +22,16 @@ const ROUTES = {
 	[`DELETE ${G}`]: [],
 	[`DELETE ${G}/categories/:category`]: ['categories'],
 	[`DELETE ${G}/categories/:category/questions/:question`]: ['categories'],
+	[`DELETE ${G}/polls/:poll`]: ['polls'],
 	[`DELETE ${G}/tags/:tag`]: ['tags'],
 	[`GET ${G}`]: PERMISSIONS,
 	[`GET ${G}/categories`]: ['categories', 'panels'],
 	[`GET ${G}/categories/:category`]: ['categories'],
-	[`GET ${G}/data`]: ['general', 'categories', 'panels'],
+	[`GET ${G}/data`]: ['general', 'categories', 'panels', 'polls'],
 	[`GET ${G}/export`]: [],
 	[`GET ${G}/history`]: ['history'],
+	[`GET ${G}/polls`]: ['polls'],
+	[`GET ${G}/polls/:poll`]: ['polls'],
 	[`GET ${G}/problems`]: PERMISSIONS,
 	[`GET ${G}/settings`]: ['general', 'categories', 'panels'],
 	[`GET ${G}/statistics`]: [],
@@ -42,6 +45,8 @@ const ROUTES = {
 	[`POST ${G}/categories`]: ['categories'],
 	[`POST ${G}/import`]: [],
 	[`POST ${G}/panels`]: ['panels'],
+	[`POST ${G}/polls`]: ['polls'],
+	[`POST ${G}/polls/:poll/close`]: ['polls'],
 	[`POST ${G}/tags`]: ['tags'],
 };
 
@@ -201,7 +206,7 @@ test('servers with the old list of role IDs keep the same access', async () => {
 	const { body } = await as(helper.id)('GET', `${base}/settings`);
 	assert.deepEqual(body.dashboardRoles, [{
 		id: roles.general.id,
-		permissions: PERMISSIONS,
+		permissions: ['general', 'categories', 'panels', 'tags', 'history'],
 	}]);
 });
 

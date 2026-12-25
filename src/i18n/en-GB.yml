@@ -168,6 +168,78 @@ commands:
         references:
           description: The number of a related ticket
           name: references
+    poll:
+      closed:
+        title: ✅ Poll closed
+      created:
+        description:
+          anonymous: |
+            [See the poll]({url}).
+            Nobody in the server can see who voted for what, or that you made it. The bot keeps a private record for safety and legal reasons.
+          named: |
+            [See the poll]({url}).
+            Everyone can see who voted for what.
+        title: ✅ Poll created
+      deleted:
+        title: ✅ Poll deleted
+      description: Create and manage polls
+      invalid:
+        title: ❌ The poll can't be created
+      name: poll
+      not_found:
+        description: Choose a poll from the list. You can only manage polls you created, unless you can manage the server.
+        title: ❌ Poll not found
+      not_staff:
+        description: Only staff members can manage polls.
+        title: ❌ Error
+      option:
+        description: Option {number}
+        name: option_{number}
+      options:
+        anonymous:
+          description: "Yes: nobody can see who voted. No: everyone can see who voted for what"
+          name: anonymous
+        channel:
+          description: "Where to post the poll (default: this channel)"
+          name: channel
+        choices:
+          description: "How many options each member can choose (default: 1)"
+          name: choices
+        duration:
+          choices:
+            10m: 10 minutes
+            1h: 1 hour
+            4h: 4 hours
+            12h: 12 hours
+            1d: 1 day
+            3d: 3 days
+            7d: 1 week
+            14d: 2 weeks
+            30d: 30 days
+          description: "How long the poll is open for (default: until you close it)"
+          name: duration
+        poll:
+          description: The poll
+          name: poll
+        question:
+          description: The question to ask
+          name: question
+        results:
+          choices:
+            CLOSED: When the poll closes
+            LIVE: While the poll is open
+          description: "When the results are shown (default: when it closes for anonymous polls, live for named ones)"
+          name: results
+      subcommands:
+        close:
+          description: Close a poll and show the final results
+          name: close
+        create:
+          description: Create a poll
+          name: create
+        delete:
+          description: Delete a poll
+          name: delete
     priority:
       description: Set the priority of a ticket
       name: priority
@@ -363,6 +435,16 @@ log:
     verb:
       delete: deleted
       update: updated
+  poll:
+    description:
+      close: "{user} closed a poll"
+      create: "{user} created a poll"
+      delete: "{user} deleted a poll"
+    poll: Poll
+    title:
+      close: Poll closed
+      create: Poll created
+      delete: Poll deleted
   ticket:
     added: Added members
     description: "{user} {verb} a ticket"
@@ -496,6 +578,37 @@ modals:
   topic:
     label: Topic
     placeholder: What is this ticket about?
+poll:
+  message:
+    anonymous: 🔒 Anonymous. Nobody in the server can see who voted. The bot keeps a private record for safety and legal reasons.
+    closed: Closed <t:{timestamp}:R>
+    closes: Closes <t:{timestamp}:R>
+    max_choices: Choose up to {max} options
+    named: 👥 Everyone can see who voted for what. Created by {user}.
+    results_hidden: Results are shown when the poll closes
+    see_voters: See who voted
+    voters:
+      - "{count} member voted"
+      - "{count} members voted"
+  vote:
+    anonymous: 🔒 Nobody in the server can see your vote. The bot keeps a private record for safety and legal reasons.
+    closed:
+      description: You can't vote in this poll any more.
+      title: ❌ This poll is closed
+    full:
+      description: "Press one of your choices again to remove it first. You chose:"
+      title: ❌ You can only choose {max} options
+    named: 👥 Everyone can see your vote.
+    removed:
+      description: You can vote again until the poll closes.
+      title: ✅ Your vote has been removed
+    saved:
+      description: Press an option again to remove your vote.
+      title: ✅ Your vote has been saved
+  voters:
+    more: and {count} more
+    none: Nobody
+    unavailable: ❌ You can't see who voted in this poll
 ticket:
   anonymous:
     staff: Staff

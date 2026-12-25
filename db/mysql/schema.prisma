@@ -169,6 +169,7 @@ model Guild {
   logExclude         Json       @default("[]") // events not sent to the log channel
   moveRelease        Boolean    @default(false) // /move releases claimed tickets
   moveResend         Boolean    @default(false) // /move sends the new category's opening message
+  polls              Poll[]
   primaryColour      String     @default("#009999")
   staleAfter         Int? // seconds
   successColour      String     @default("Green")
@@ -317,4 +318,42 @@ model AuditLog {
 
   @@index([guildId, createdAt])
   @@map("audit_logs")
+}
+
+// polls run by the bot (/poll and the dashboard). `anonymous` hides the voters and the creator from everyone in the
+// server; who they are is always stored, for safety or legal reasons (see lib/polls/manager.js)
+model Poll {
+  anonymous   Boolean
+  channelId   String     @db.VarChar(19)
+  closedAt    DateTime?
+  closedById  String?    @db.VarChar(19) // null if it ended by itself
+  closesAt    DateTime?
+  createdAt   DateTime   @default(now())
+  createdById String     @db.VarChar(19)
+  deletedAt   DateTime? // deleted polls are hidden, but kept so their voters can still be found
+  deletedById String?    @db.VarChar(19)
+  guild       Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  guildId     String     @db.VarChar(19)
+  id          String     @id @default(uuid())
+  maxChoices  Int        @default(1)
+  messageId   String?    @db.VarChar(19)
+  options     Json // ["label", ...]; votes refer to them by index
+  question    String     @db.VarChar(300)
+  results     String     @default("LIVE") // LIVE, or CLOSED to hide the results until the poll closes
+  votes       PollVote[]
+
+  @@index([guildId, createdAt])
+  @@index([closedAt, closesAt])
+  @@map("polls")
+}
+
+model PollVote {
+  createdAt DateTime @default(now())
+  option    Int
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  pollId    String
+  userId    String   @db.VarChar(19)
+
+  @@id([pollId, userId, option])
+  @@map("poll_votes")
 }

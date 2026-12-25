@@ -87,6 +87,9 @@ async function createTestClient({ config = {} } = {}) {
 	const TicketManager = require('../../src/lib/tickets/manager');
 	client.tickets = new TicketManager(client);
 	client.tickets.closeDelay = 0;
+	const PollManager = require('../../src/lib/polls/manager');
+	client.polls = new PollManager(client);
+	client.polls.refreshDelay = 0;
 	client.cleanup = async () => {
 		// let work the bot does in the background finish before the database goes away
 		await client.tickets?.settle?.();

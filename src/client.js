@@ -12,6 +12,7 @@ const fs = require('fs');
 const { join } = require('path');
 const YAML = require('yaml');
 const TicketManager = require('./lib/tickets/manager');
+const PollManager = require('./lib/polls/manager');
 const { extendPrisma } = require('./lib/prisma');
 const { parseSupers } = require('./lib/supers');
 const ms = require('ms');
@@ -80,6 +81,7 @@ module.exports = class Client extends FrameworkClient {
 			this.keyv = new Keyv({ store: new TTLMap() }); // see lib/ttl-map.js (upstream #659)
 
 			this.tickets = new TicketManager(this);
+			this.polls = new PollManager(this);
 
 			// comma-separated Discord user IDs; spaces around the commas are allowed (they used to make the ID never match)
 			this.supers = parseSupers(process.env.SUPER);
