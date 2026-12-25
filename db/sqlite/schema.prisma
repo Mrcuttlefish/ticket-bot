@@ -20,16 +20,17 @@ model ArchivedChannel {
 }
 
 model ArchivedMessage {
-  author    ArchivedUser @relation(fields: [ticketId, authorId], references: [ticketId, userId], onDelete: Cascade)
-  authorId  String
-  content   String
-  createdAt DateTime     @default(now())
-  deleted   Boolean      @default(false)
-  edited    Boolean      @default(false)
-  id        String       @id
-  external  Boolean      @default(false)
-  ticket    Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  ticketId  String
+  realAuthorId String? // who wrote an anonymous message (author is a placeholder); never shown outside the database, logs and owner export
+  author       ArchivedUser @relation(fields: [ticketId, authorId], references: [ticketId, userId], onDelete: Cascade)
+  authorId     String
+  content      String
+  createdAt    DateTime     @default(now())
+  deleted      Boolean      @default(false)
+  edited       Boolean      @default(false)
+  id           String       @id
+  external     Boolean      @default(false)
+  ticket       Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId     String
 
   @@map("archivedMessages")
 }
@@ -69,6 +70,7 @@ model ArchivedUser {
 
 model Category {
   anonymous          Boolean    @default(false) // staff replies are relayed by the bot without their name
+  anonymousCreator   Boolean    @default(false) // members open tickets without joining the channel, and chat through the bot
   archive            Boolean? // null: use the guild setting
   autoClose          Int? // seconds; null: use the guild setting, 0: off
   blockedRoles       String     @default("[]") // in addition to the guild blocklist
@@ -239,6 +241,7 @@ model Ticket {
   archivedMessages    ArchivedMessage[]
   archivedRoles       ArchivedRole[]
   archivedUsers       ArchivedUser[]
+  anonymousCreatorId  String? // who opened an anonymous ticket (createdBy is the bot); never shown outside the database, logs and owner export
   category            Category?         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   categoryId          Int?
   claimedBy           User?             @relation(name: "TicketsClaimedByUser", fields: [claimedById], references: [id])
@@ -274,6 +277,7 @@ model Ticket {
   questionAnswers     QuestionAnswer[]
 
   @@unique([guildId, number])
+  @@index([anonymousCreatorId])
   @@map("tickets")
 }
 

@@ -24,7 +24,8 @@ function buildPayload(event, ticket) {
 				name: ticket.category.name,
 			},
 			createdAt: ticket.createdAt,
-			createdById: ticket.createdById,
+			// null: opened by an anonymous member
+			createdById: ticket.anonymousCreatorId ? null : ticket.createdById,
 			id: ticket.id,
 			number: ticket.number,
 			topic: ticket.topic,

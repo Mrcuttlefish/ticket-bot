@@ -3,6 +3,9 @@
 const TicketArchiver = require('./archiver');
 const { getPortalEvents } = require('./portal');
 const {
+	creatorMention, linkIntro, memberButtons, memberPingRoles, notifyMember, ownedBy, ownerId, placeholderMember, sendIntro,
+} = require('./anonymous-member');
+const {
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
@@ -179,7 +182,7 @@ module.exports = class TicketManager {
 			count = await this.client.prisma.ticket.count({
 				where: {
 					categoryId: categoryId,
-					createdById: memberId,
+					...ownedBy(memberId),
 					open: true,
 				},
 			});
@@ -325,7 +328,7 @@ module.exports = class TicketManager {
 		if (category.guild.userLimit > 0) {
 			const open = await this.client.prisma.ticket.count({
 				where: {
-					createdById: interaction.user.id,
+					...ownedBy(interaction.user.id),
 					guildId: category.guild.id,
 					open: true,
 				},
@@ -501,10 +504,39 @@ module.exports = class TicketManager {
 
 		const creator = await guild.members.fetch(interaction.user.id);
 		const number = await this.getNextNumber(category.guild.id, category.guild.ticketNumberOffset);
+		// members of anonymous tickets are never named or added to the channel; they chat by DM (anonymous-member.js)
+		const anonymous = Boolean(category.anonymousCreator);
+		const shown = anonymous ? placeholderMember(getMessage) : creator;
+		let intro = null;
+		if (anonymous) {
+			try {
+				intro = await sendIntro({
+					category,
+					creator,
+					getMessage,
+					guild,
+					number,
+				});
+			} catch {
+				return await interaction.editReply({
+					components: [],
+					embeds: [
+						new ExtendedEmbedBuilder({
+							iconURL: guild.iconURL(),
+							text: category.guild.footer,
+						})
+							.setColor(category.guild.errorColour)
+							.setTitle(getMessage('misc.dms_closed.title'))
+							.setDescription(getMessage('misc.dms_closed.description')),
+					],
+				});
+			}
+		}
+		const createReason = anonymous ? 'Anonymous ticket created' : `${creator.user.tag} created a ticket`;
 		const channelName = formatChannelName(category.channelName, {
-			displayName: creator.displayName,
+			displayName: shown.displayName,
 			number,
-			username: creator.user.username,
+			username: shown.user.username,
 		});
 		const allow = ['ViewChannel', 'ReadMessageHistory', 'SendMessages', 'EmbedLinks', 'AttachFiles'];
 		const threadParent = getThreadParent(guild, category);
@@ -514,13 +546,13 @@ module.exports = class TicketManager {
 		const parent = threadParent ? null : this.pickDiscordCategory(guild, category);
 		if (!threadParent && !parent) throw new Error(`Every Discord category for category ${category.id} is full`);
 		/** @type {import("discord.js").TextChannel | import("discord.js").ThreadChannel} */
-		const channel = threadParent ? await createThreadTicket({
+		const channel = await (threadParent ? createThreadTicket({
 			category,
-			creator,
+			creator: anonymous ? null : creator,
 			name: channelName,
 			parent: threadParent,
-			reason: `${creator.user.tag} created a ticket`,
-		}) : await guild.channels.create({
+			reason: createReason,
+		}) : guild.channels.create({
 			name: channelName,
 			parent,
 			permissionOverwrites: [
@@ -532,18 +564,21 @@ module.exports = class TicketManager {
 					allow,
 					id: this.client.user.id,
 				},
-				{
+				...(anonymous ? [] : [{
 					allow,
 					id: creator.id,
-				},
+				}]),
 				...category.staffRoles.map(id => ({
 					allow,
 					id,
 				})),
 			],
 			rateLimitPerUser: category.ratelimit,
-			reason: `${creator.user.tag} created a ticket`,
-			topic: formatChannelTopic(this.client.config.tickets?.channelTopic, creator.toString(), topic) ?? undefined,
+			reason: createReason,
+			topic: formatChannelTopic(this.client.config.tickets?.channelTopic, shown.toString(), topic) ?? undefined,
+		})).catch(async error => {
+			await intro?.delete?.().catch(() => null); // there's no ticket to reply to
+			throw error;
 		});
 
 		const needsStats = /{+\s?(avgResponseTime|avgResolutionTime|avgRating)\s?}+/i.test(category.openingMessage);
@@ -590,12 +625,12 @@ module.exports = class TicketManager {
 		}
 
 		const categorySettings = resolveCategorySettings(category.guild, category);
-		const pings = getPingRoles(category, id => creator.roles.cache.has(id)).map(r => `<@&${r}>`).join(' ');
+		const pings = (anonymous ? memberPingRoles(category) : getPingRoles(category, id => creator.roles.cache.has(id))).map(r => `<@&${r}>`).join(' ');
 
 		const sent = await channel.send(buildOpeningMessage({
 			author: {
-				avatar: creator.displayAvatarURL(),
-				name: creator.displayName,
+				avatar: shown.displayAvatarURL(),
+				name: shown.displayName,
 			},
 			buttons: buildButtons({
 				claim: categorySettings.claimButton && category.claiming ? 'claim' : null,
@@ -606,13 +641,13 @@ module.exports = class TicketManager {
 			}),
 			colour: category.guild.primaryColour,
 			content: getMessage('ticket.opening_message.content', {
-				creator: interaction.user.toString(),
+				creator: anonymous ? shown.toString() : interaction.user.toString(),
 				staff: pings ? pings + ',' : '',
 			}),
 			description: formatOpeningMessage(category.openingMessage, {
 				...stats,
 				category,
-				creator,
+				creator: shown,
 				number,
 				topic,
 			}).trim() || null,
@@ -643,12 +678,15 @@ module.exports = class TicketManager {
 
 		/** @type {import("discord.js").Message|undefined} */
 		let message;
+		// a reference to another ticket would say who they are
+		if (anonymous) referencesTicketId = null;
 		if (referencesMessageId) {
 			/** @type {import("discord.js").Message} */
 			message = await interaction.channel.messages.fetch(referencesMessageId);
 			if (message) {
 				// not worth the effort of making system messages work atm
-				if (message.system || !message.content) {
+				// (and a message of their own would say who an anonymous member is)
+				if (message.system || !message.content || (anonymous && message.author.id === creator.id)) {
 					referencesMessageId = null;
 					message = null;
 				} else {
@@ -745,12 +783,20 @@ module.exports = class TicketManager {
 			}
 		}
 
+		const createdById = anonymous ? this.client.user.id : interaction.user.id;
+		if (anonymous && answers) {
+			answers = answers.map(answer => ({
+				...answer,
+				userId: createdById,
+			}));
+		}
 		const data = {
+			anonymousCreatorId: anonymous ? interaction.user.id : null,
 			category: { connect: { id: categoryId } },
 			createdBy: {
 				connectOrCreate: {
-					create: { id: interaction.user.id },
-					where: { id: interaction.user.id },
+					create: { id: createdById },
+					where: { id: createdById },
 				},
 			},
 			guild: { connect: { id: category.guild.id } },
@@ -772,12 +818,23 @@ module.exports = class TicketManager {
 				})
 					.setColor(category.guild.successColour)
 					.setTitle(getMessage('ticket.created.title'))
-					.setDescription(getMessage('ticket.created.description', { channel: channel.toString() })),
+					.setDescription(anonymous
+						? getMessage('ticket.created.description_anonymous', { url: intro.url ?? '' })
+						: getMessage('ticket.created.description', { channel: channel.toString() })),
 			],
 		});
 
 		try {
+			// answers need their user to exist (the bot's row is created with its first anonymous ticket)
+			if (anonymous) {
+				await this.client.prisma.user.upsert({
+					create: { id: createdById },
+					update: {},
+					where: { id: createdById },
+				});
+			}
 			const ticket = await this.client.prisma.ticket.create({ data });
+			await linkIntro(this.client, intro, ticket.id, getMessage);
 
 			// the opening message was sent before the ticket existed, so messageCreate couldn't archive it (upstream #504)
 			if (resolveCategorySettings(category.guild, category).archive) {
@@ -787,7 +844,7 @@ module.exports = class TicketManager {
 			this.$count.categories[categoryId][creator.id]++;
 
 			if (category.cooldown) {
-				const cacheKey = `cooldowns/category-member:${category.id}-${ticket.createdById}`;
+				const cacheKey = `cooldowns/category-member:${category.id}-${ownerId(ticket)}`;
 				const expiresAt = ticket.createdAt.getTime() + category.cooldown;
 				const TTL = category.cooldown;
 				await this.client.keyv.set(cacheKey, expiresAt, TTL);
@@ -824,6 +881,7 @@ module.exports = class TicketManager {
 					id: ticket.id,
 					name: channel.toString(),
 				},
+				anonymousMember: anonymous,
 				userId: interaction.user.id,
 			}));
 		} catch (error) {
@@ -846,20 +904,28 @@ module.exports = class TicketManager {
 			});
 		}
 
+		// for anonymous members, who can't see the channel
+		const member = {
+			anonymousCreatorId: data.anonymousCreatorId,
+			guildId: guild.id,
+			id: channel.id,
+		};
 		try {
 			const status = getWorkingStatus(category.workingHours ?? category.guild.workingHours, undefined, category.guild.holidays);
 			const working = status.working;
 
 			if (!working && status.timestamp) {
 				const key = status.holiday ? 'holiday' : status.startsToday ? 'today' : 'next';
-				channel.send({
+				const payload = {
 					embeds: [
 						new ExtendedEmbedBuilder()
 							.setColor(category.guild.primaryColour)
 							.setTitle(getMessage(`ticket.working_hours.${key}.title`))
 							.setDescription(getMessage(`ticket.working_hours.${key}.description`, { timestamp: status.timestamp })),
 					],
-				}).catch(this.client.log.error);
+				};
+				channel.send(payload).catch(this.client.log.error);
+				await notifyMember(this.client, member, payload);
 			}
 
 			if (working && process.env.PUBLIC_BOT !== 'true') {
@@ -870,14 +936,16 @@ module.exports = class TicketManager {
 					if (member.presence && member.presence.status !== 'offline') online++;
 				}
 				if (online === 0) {
-					channel.send({
+					const payload = {
 						embeds: [
 							new ExtendedEmbedBuilder()
 								.setColor(category.guild.primaryColour)
 								.setTitle(getMessage('ticket.offline.title'))
 								.setDescription(getMessage('ticket.offline.description')),
 						],
-					}).catch(this.client.log.error);
+					};
+					channel.send(payload).catch(this.client.log.error);
+					await notifyMember(this.client, member, payload);
 					this.client.keyv.set(`offline/${channel.id}`, Date.now(), ms('1h'));
 				}
 			}
@@ -894,7 +962,8 @@ module.exports = class TicketManager {
 	async afterCreate({
 		category, channel, creator, getMessage, guild, ticket,
 	}) {
-		await applyCreatorRoles(this.client, guild, category, creator.id, 'open');
+		// (changing an anonymous member's roles would show who they are)
+		if (!ticket.anonymousCreatorId) await applyCreatorRoles(this.client, guild, category, creator.id, 'open');
 		if (category.openDm) {
 			const text = formatLifecycleMessage(category.openDm, {
 				category,
@@ -913,7 +982,7 @@ module.exports = class TicketManager {
 							.setDescription(text.slice(0, 4096))
 							.addFields({
 								name: getMessage('dm.opened.fields.ticket'),
-								value: channel.toString(),
+								value: ticket.anonymousCreatorId ? `${category.name} #${ticket.number}` : channel.toString(),
 							}),
 					],
 				}).catch(() => this.client.log.verbose(`Couldn't send the opening DM for ticket ${ticket.id}`));
@@ -977,7 +1046,9 @@ module.exports = class TicketManager {
 	 * @returns {Promise<string>}
 	 */
 	async ticketChannelName(template, ticket, guild, claimer) {
-		const creator = await guild.members.fetch(ticket.createdById).catch(() => null);
+		const creator = ticket.anonymousCreatorId
+			? placeholderMember(this.client.i18n.getLocale(ticket.guild?.locale))
+			: await guild.members.fetch(ticket.createdById).catch(() => null);
 		return formatChannelName(template, {
 			// a claimer's name in the channel name would reveal who is answering an anonymous ticket
 			claimer: claimer && (ticket.category?.anonymous ? 'staff' : claimer.username),
@@ -1084,7 +1155,7 @@ module.exports = class TicketManager {
 		});
 
 		// only the first claim changes the creator's roles, not a takeover
-		if (!previous) await applyCreatorRoles(this.client, interaction.guild, ticket.category, ticket.createdById, 'claim');
+		if (!previous && !ticket.anonymousCreatorId) await applyCreatorRoles(this.client, interaction.guild, ticket.category, ticket.createdById, 'claim');
 
 		// after replying: renames can be rate limited by Discord (2 per 10 minutes) and wait a long time
 		await this.applyClaimedChannel(interaction.channel, ticket, interaction.user, reason);
@@ -1285,7 +1356,16 @@ module.exports = class TicketManager {
 		await this.getTicket(ticket.id, true);
 		this.$count.categories[ticket.categoryId] = {}; // recount the open tickets
 
+		// in anonymous tickets the creator is the bot, whose access never changes
 		await unlockChannel(interaction.channel, ticket.createdById, `Ticket reopened by ${interaction.user.tag}`);
+		await notifyMember(this.client, ticket, {
+			components: [memberButtons(getMessage, ticket.id, ['close'])],
+			embeds: [
+				new ExtendedEmbedBuilder()
+					.setColor(ticket.guild.successColour)
+					.setDescription(getMessage('dm.anonymous.reopened', { ticket: `${ticket.category?.name} #${ticket.number}` })),
+			],
+		});
 
 		// the buttons on the "ticket closed" message no longer apply
 		if (interaction.isButton?.()) await interaction.message?.edit({ components: [] }).catch(() => null);
@@ -1299,7 +1379,9 @@ module.exports = class TicketManager {
 		});
 
 		if (ticket.category?.reopenedMessage) {
-			const creator = await interaction.guild.members.fetch(ticket.createdById).catch(() => null);
+			const creator = ticket.anonymousCreatorId
+				? placeholderMember(getMessage)
+				: await interaction.guild.members.fetch(ticket.createdById).catch(() => null);
 			const text = formatLifecycleMessage(ticket.category.reopenedMessage, {
 				category: ticket.category,
 				creator,
@@ -1479,7 +1561,7 @@ module.exports = class TicketManager {
 		// if the creator isn't in the guild , close the ticket immediately
 		// (although leaving should cause the ticket to be closed anyway)
 		try {
-			await interaction.guild.members.fetch(ticket.createdById);
+			await interaction.guild.members.fetch(ownerId(ticket));
 		} catch {
 			return this.finallyClose(ticket.id, { reason });
 		}
@@ -1527,8 +1609,16 @@ module.exports = class TicketManager {
 			);
 		}
 
+		// an anonymous member answers in their DMs
+		const asksMember = staff && Boolean(ticket.anonymousCreatorId);
+		if (asksMember) {
+			await notifyMember(this.client, ticket, {
+				components: [memberButtons(getMessage, ticket.id, ['accept', 'reject'])],
+				embeds: [embed],
+			});
+		}
 		const sent = await interaction.editReply({
-			components: [
+			components: asksMember ? [] : [
 				new ActionRowBuilder()
 					.addComponents(
 						new ButtonBuilder()
@@ -1549,7 +1639,7 @@ module.exports = class TicketManager {
 							.setLabel(getMessage('buttons.reject_close_request.text')),
 					),
 			],
-			content: staff ? `<@${ticket.createdById}>` : '', // ticket.category.pingRoles.map(r => `<@&${r}>`).join(' ')
+			content: staff ? creatorMention(ticket, getMessage) : '', // ticket.category.pingRoles.map(r => `<@&${r}>`).join(' ')
 			embeds: [embed],
 		});
 
@@ -1660,7 +1750,7 @@ module.exports = class TicketManager {
 			getPortalEvents(this.client).emit('ticket-closed', { ticketId });
 			this.$count.categories[ticket.categoryId] ??= {};
 			this.$count.categories[ticket.categoryId].total -= 1;
-			this.$count.categories[ticket.categoryId][ticket.createdById] -= 1;
+			this.$count.categories[ticket.categoryId][ownerId(ticket)] -= 1;
 		} catch (error) {
 			this.client.log.error(error);
 			return;
@@ -1674,9 +1764,11 @@ module.exports = class TicketManager {
 		// in anonymous tickets the creator (and the transcript channel) isn't told which staff member closed it
 		const closerName = !ticket.closedById
 			? this.client.user.toString()
-			: ticket.category?.anonymous && ticket.closedById !== ticket.createdById
-				? getMessage('ticket.anonymous.staff')
-				: `<@${ticket.closedById}>`;
+			: ticket.closedById === ticket.createdById
+				? creatorMention(ticket, getMessage)
+				: ticket.category?.anonymous
+					? getMessage('ticket.anonymous.staff')
+					: `<@${ticket.closedById}>`;
 
 		// the custom closed message (Ticket Tool parity, P2), with the closer's name hidden in anonymous tickets
 		let closedMessage = null;
@@ -1687,7 +1779,7 @@ module.exports = class TicketManager {
 			closedMessage = formatLifecycleMessage(ticket.category.closedMessage, {
 				category: ticket.category,
 				claimer,
-				creator: guild?.members.cache.get(ticket.createdById) ?? null,
+				creator: ticket.anonymousCreatorId ? placeholderMember(getMessage) : guild?.members.cache.get(ticket.createdById) ?? null,
 				reason,
 				ticket: {
 					...ticket,
@@ -1696,7 +1788,7 @@ module.exports = class TicketManager {
 			}) || null;
 		}
 
-		await applyCreatorRoles(this.client, guild, ticket.category, ticket.createdById, 'close');
+		if (!ticket.anonymousCreatorId) await applyCreatorRoles(this.client, guild, ticket.category, ticket.createdById, 'close');
 
 		if (keep) {
 			try {
@@ -1852,7 +1944,7 @@ module.exports = class TicketManager {
 		if (reason) dmEmbed.addFields(fields.reason);
 
 		try {
-			const creator = guild.members.cache.get(ticket.createdById);
+			const creator = guild.members.cache.get(ownerId(ticket));
 			if (creator) {
 				const dm = {
 					components,
@@ -1906,6 +1998,7 @@ module.exports = class TicketManager {
 				id: ticket.id,
 				name: `${ticket.category.name} **#${ticket.number}**`,
 			},
+			anonymousMember: Boolean(ticket.anonymousCreatorId) && closedBy === ticket.createdById,
 			userId: closedBy || this.client.user.id,
 		});
 

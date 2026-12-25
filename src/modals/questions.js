@@ -11,6 +11,7 @@ const { cleanCodeBlockContent } = require('discord.js');
 
 const { crypto } = pools;
 
+const { creatorMention } = require('../lib/tickets/anonymous-member');
 const { formatChannelTopic } = require('../lib/tickets/placeholders');
 
 module.exports = class QuestionsModal extends Modal {
@@ -38,6 +39,7 @@ module.exports = class QuestionsModal extends Modal {
 				where: { id: interaction.channel.id },
 			});
 			const select = {
+				anonymousCreatorId: true,
 				createdById: true,
 				guild: {
 					select: {
@@ -91,7 +93,7 @@ module.exports = class QuestionsModal extends Modal {
 			});
 			const getMessage = client.i18n.getLocale(ticket.guild.locale);
 
-			const channelTopic = formatChannelTopic(client.config.tickets?.channelTopic, `<@${ticket.createdById}>`, topic);
+			const channelTopic = formatChannelTopic(client.config.tickets?.channelTopic, creatorMention(ticket, getMessage), topic);
 			if (topic && channelTopic !== null) await interaction.channel.setTopic(channelTopic);
 
 			const opening = await interaction.channel.messages.fetch(ticket.openingMessageId);

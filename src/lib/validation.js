@@ -362,6 +362,7 @@ const category = {
 		type: 'int',
 	},
 	anonymous: { type: 'boolean' },
+	anonymousCreator: { type: 'boolean' },
 	automations: { type: automations },
 	blockedRoles: { type: 'snowflakes' },
 	buttonLabel: {

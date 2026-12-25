@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-	RateLimit, STAFF_AUTHOR, checkWriteRequest, getPermissions, isExpired, refreshAttachments, serializeTicket,
+	RateLimit, ANONYMOUS_MEMBER, STAFF_AUTHOR, checkWriteRequest, getPermissions, isExpired, refreshAttachments, serializeTicket,
 } = require('../../src/lib/tickets/portal');
 
 test('isExpired reads Discord\'s hex expiry', () => {
@@ -84,6 +84,7 @@ test('permissions and anonymous staff in tickets', async () => {
 	assert.deepEqual(getPermissions(ticket, '1', false), {
 		canClose: true,
 		canReply: true,
+		canReplyAnonymously: false,
 		isStaff: false,
 	});
 	assert.equal(getPermissions({
@@ -93,4 +94,18 @@ test('permissions and anonymous staff in tickets', async () => {
 	const hidden = await serializeTicket(ticket);
 	assert.equal(hidden.claimedById, STAFF_AUTHOR.id, 'hidden from everyone, staff included');
 	assert.equal(hidden.closedById, '1', 'the creator isn\'t hidden');
+
+	const anonymous = {
+		...ticket,
+		anonymousCreatorId: '1',
+		category: { anonymous: false },
+		closedById: 'bot',
+		createdById: 'bot',
+	};
+	const serialized = await serializeTicket(anonymous);
+	assert.equal(serialized.createdById, ANONYMOUS_MEMBER.id);
+	assert.equal(serialized.closedById, ANONYMOUS_MEMBER.id, 'closed by the anonymous member');
+	assert.equal(serialized.claimedById, '2', 'staff are named');
+	assert.equal(getPermissions(anonymous, '1', true).canReplyAnonymously, false, 'their own ticket');
+	assert.equal(getPermissions(anonymous, '2', true).canReplyAnonymously, true);
 });

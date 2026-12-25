@@ -4,6 +4,7 @@ const {
 	PermissionsBitField,
 	MessageFlags,
 } = require('discord.js');
+const { ownedBy } = require('../../lib/tickets/anonymous-member');
 const { isStaff } = require('../../lib/users');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { pools } = require('../../lib/threads');
@@ -68,8 +69,9 @@ module.exports = class TicketsSlashCommand extends SlashCommand {
 		let base_filter;
 
 		if (member.id === interaction.member.id) {
+			// including the ones they opened anonymously; only they can see this reply
 			base_filter = {
-				createdById: member.id,
+				...ownedBy(member.id),
 				guildId: interaction.guild.id,
 			};
 		} else {
@@ -126,7 +128,9 @@ module.exports = class TicketsSlashCommand extends SlashCommand {
 				value: (await Promise.all(
 					open.map(async ticket => {
 						const topic = ticket.topic ? `- \`${await getTopic(ticket)}\`` : '';
-						return `> <#${ticket.id}> ${topic}`;
+						// anonymous members can't see the channel
+						const name = ticket.anonymousCreatorId ? `${ticket.category.name} #${ticket.number}` : `<#${ticket.id}>`;
+						return `> ${name} ${topic}`;
 					}),
 				)).join('\n'),
 			});

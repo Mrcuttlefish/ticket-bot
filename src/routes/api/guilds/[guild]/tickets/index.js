@@ -1,3 +1,4 @@
+const { ownedBy } = require('../../../../../lib/tickets/anonymous-member');
 const {
 	getUsers, getViewer, serializeTicket, viewableWhere,
 } = require('../../../../../lib/tickets/portal');
@@ -36,10 +37,10 @@ module.exports.get = fastify => ({
 		}
 		// people who aren't staff can only see their own tickets
 		if (!staff) {
-			where.createdById = req.user.id;
+			where.AND = [ownedBy(req.user.id)];
 		} else if (query.creator) {
 			if (!SNOWFLAKE.test(query.creator)) return badRequest(res, 'Invalid creator.');
-			where.createdById = query.creator;
+			where.createdById = query.creator; // never `anonymousCreatorId`, which would show who opened anonymous tickets
 		}
 
 		const q = String(query.q ?? '').trim().toLowerCase();

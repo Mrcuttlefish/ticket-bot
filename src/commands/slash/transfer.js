@@ -77,6 +77,9 @@ module.exports = class TransferSlashCommand extends SlashCommand {
 
 		if (!ticket.open) return await client.tickets.replyClosed(interaction, ticket);
 
+		// the new owner would be named in the ticket, and the member who opened it would lose it without being told
+		if (ticket.anonymousCreatorId) return await client.tickets.replyError(interaction, ticket, 'anonymous_ticket');
+
 		const from = ticket.createdById;
 
 		// only staff or the ticket's current owner can transfer it

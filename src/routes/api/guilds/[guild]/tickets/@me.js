@@ -1,3 +1,4 @@
+const { ownedBy } = require('../../../../../lib/tickets/anonymous-member');
 const { serializeTicket } = require('../../../../../lib/tickets/portal');
 
 // the viewer's own tickets, in the portal's ticket shape (raw rows would show who claimed or closed anonymous tickets)
@@ -14,7 +15,7 @@ module.exports.get = fastify => ({
 			},
 			orderBy: { createdAt: 'desc' },
 			where: {
-				createdById: req.user.id,
+				...ownedBy(req.user.id),
 				guildId: guild.id,
 			},
 		});

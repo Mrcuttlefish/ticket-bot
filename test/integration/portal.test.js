@@ -117,6 +117,7 @@ test('portal: a ticket, its permissions, and 404 for tickets you can\'t see', as
 	assert.deepEqual(res.body.permissions, {
 		canClose: true,
 		canReply: true,
+		canReplyAnonymously: false,
 		isStaff: false,
 	});
 	res = await api.as(staff.id)('GET', `${url}/${channel.id}`);
@@ -150,8 +151,8 @@ test('portal: messages are oldest first, and anonymous tickets hide staff from e
 	// the database keeps the real author
 	const row = await ctx.client.prisma.archivedMessage.findFirst({
 		where: {
+			realAuthorId: staff.id,
 			ticketId: channel.id,
-			authorId: staff.id,
 		},
 	});
 	assert.ok(row);

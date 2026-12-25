@@ -4,6 +4,9 @@ const {
 } = require('discord.js');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { fillTagPlaceholders } = require('../../lib/tags');
+const {
+	creatorMention, notifyMember, placeholderMember,
+} = require('../../lib/tickets/anonymous-member');
 const { pools } = require('../../lib/threads');
 
 const { crypto } = pools;
@@ -72,7 +75,10 @@ module.exports = class TagSlashCommand extends SlashCommand {
 
 		const ticket = await client.prisma.ticket.findUnique({
 			select: {
+				anonymousCreatorId: true,
 				createdById: true,
+				guildId: true,
+				id: true,
 				number: true,
 				topic: true,
 			},
@@ -80,20 +86,28 @@ module.exports = class TagSlashCommand extends SlashCommand {
 		});
 		if (ticket?.topic) ticket.topic = await crypto.queue(w => w.decrypt(ticket.topic));
 
+		const getMessage = client.i18n.getLocale(tag.guild.locale);
+		if (ticket) ticket.creator = creatorMention(ticket, getMessage);
+		// anonymous members can't be mentioned; "for" the bot is for them
+		const forMember = Boolean(ticket?.anonymousCreatorId) && user?.id === client.user.id;
+		const target = forMember ? placeholderMember(getMessage) : user;
+
+		const embeds = [
+			new ExtendedEmbedBuilder()
+				.setColor(tag.guild.primaryColour)
+				.setDescription(fillTagPlaceholders(tag.content, {
+					author: interaction.user,
+					channel: interaction.channel,
+					guild: interaction.guild,
+					ticket,
+					user: target ?? interaction.user,
+				})),
+		];
 		await interaction.editReply({
 			allowedMentions: { users: user ? [user.id]: [] },
-			content: user?.toString(),
-			embeds: [
-				new ExtendedEmbedBuilder()
-					.setColor(tag.guild.primaryColour)
-					.setDescription(fillTagPlaceholders(tag.content, {
-						author: interaction.user,
-						channel: interaction.channel,
-						guild: interaction.guild,
-						ticket,
-						user: user ?? interaction.user,
-					})),
-			],
+			content: target?.toString(),
+			embeds,
 		});
+		if (forMember) await notifyMember(client, ticket, { embeds });
 	}
 };

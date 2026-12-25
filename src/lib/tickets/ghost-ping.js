@@ -33,6 +33,7 @@ async function handleGhostPing(client, message, ticket, settings, staff) {
 	const activeKey = `ghost-ping/active:${ticket.id}`;
 	const pingedKey = `ghost-ping/pinged:${ticket.id}`;
 	const isCreator = message.author.id === ticket.createdById;
+	if (ticket.anonymousCreatorId) return false; // they get a DM instead (anonymous-member.js)
 
 	if (isCreator) {
 		await client.keyv.set(activeKey, true, ACTIVE_FOR);

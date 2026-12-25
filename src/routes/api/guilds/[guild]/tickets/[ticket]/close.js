@@ -39,7 +39,8 @@ module.exports.post = fastify => ({
 		}
 		const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) || null : null;
 		await client.tickets.finallyClose(ticket.id, {
-			closedBy: req.user.id,
+			// anonymous members close their ticket as the bot (see lib/tickets/anonymous-member.js)
+			closedBy: ticket.anonymousCreatorId === req.user.id ? client.user.id : req.user.id,
 			reason,
 		});
 		return { closed: true };

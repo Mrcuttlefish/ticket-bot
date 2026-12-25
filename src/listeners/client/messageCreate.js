@@ -16,8 +16,11 @@ const {
 const ms = require('ms');
 const { handleGhostPing } = require('../../lib/tickets/ghost-ping');
 const {
-	isRelay, isWebReply, relayMessage, shouldRelay,
+	isMemberMessage, isRelay, isWebReply, relayMessage, shouldRelay, withHiddenAuthor,
 } = require('../../lib/tickets/anonymous');
+const {
+	creatorMention, forwardToMember, handleDirectMessage,
+} = require('../../lib/tickets/anonymous-member');
 const { resolveCategorySettings } = require('../../lib/tickets/options');
 const { matchTagPatterns } = require('../../lib/security');
 const {
@@ -106,6 +109,8 @@ module.exports = class extends Listener {
 
 		if (message.channel.type === ChannelType.DM) {
 			if (message.author.bot) return false;
+			// members with an open anonymous ticket chat in it from their DMs
+			if (await handleDirectMessage(client, message)) return;
 			const commonGuilds = await getCommonGuilds(client, message.author.id);
 			if (commonGuilds.size === 0) {
 				return false;
@@ -205,11 +210,19 @@ module.exports = class extends Listener {
 			if (ticket && (!ticket.open || ticket.guildId !== message.guild.id)) ticket = null;
 
 			if (ticket) {
+				const staff = !message.author.bot && await isStaff(message.guild, message.author.id);
+				const relay = shouldRelay({
+					message,
+					staff,
+					ticket,
+				});
+
 				// archive messages (categories can override the archive setting, upstream #536)
-				// relays of anonymous staff messages aren't archived (the original was archived with its real author), and
-				// neither are portal replies (the route archives them with their real author)
-				if (resolveCategorySettings(settings, ticket.category).archive && !isRelay(message, client.user.id) && !isWebReply(message, client.user.id)) {
-					client.tickets.archiver.saveMessage(ticket.id, message)
+				// messages the bot posts for someone (anonymous staff and members, and portal replies) are archived where they're
+				// sent, with their author; the original of an anonymous staff message is archived here
+				const posted = [isMemberMessage, isRelay, isWebReply].some(check => check(message, client.user.id));
+				if (resolveCategorySettings(settings, ticket.category).archive && !posted) {
+					client.tickets.archiver.saveMessage(ticket.id, relay ? withHiddenAuthor(message, getMessage('ticket.anonymous.staff')) : message)
 						.catch(error => {
 							client.log.warn('Failed to archive message', message.id);
 							client.log.error(error);
@@ -229,7 +242,6 @@ module.exports = class extends Listener {
 					}).catch(client.log.error);
 
 					// set first and last message timestamps
-					const staff = await isStaff(message.guild, message.author.id);
 					// staff who open a ticket themselves are waiting for staff like any other creator
 					const data = {
 						lastMessageAt: new Date(),
@@ -240,15 +252,32 @@ module.exports = class extends Listener {
 					if (ticket.firstResponseAt === null && staff && message.author.id !== ticket.createdById) data.firstResponseAt = new Date();
 
 					handleGhostPing(client, message, ticket, settings, staff).catch(client.log.error);
-					if (shouldRelay({
-						message,
-						staff,
-						ticket,
-					})) {
-						relayMessage(client, message, settings, getMessage).catch(error => {
-							client.log.warn('Failed to relay anonymous message', message.id);
-							client.log.error(error);
-						});
+					const original = ticket;
+					const files = [...message.attachments.values()];
+					const forward = (author, attachments) => forwardToMember(client, {
+						author,
+						channel: message.channel,
+						content: message.content,
+						files: attachments.map(a => ({
+							attachment: a.url,
+							name: a.name,
+						})),
+						settings,
+						ticket: original,
+					}).catch(error => client.log.error(error));
+					if (relay) {
+						relayMessage(client, message, settings, getMessage)
+							// the original's files are deleted with it, so use the bot's copies
+							.then(sent => forward({ name: getMessage('ticket.anonymous.staff') }, [...sent.attachments.values()]))
+							.catch(error => {
+								client.log.warn('Failed to relay anonymous message', message.id);
+								client.log.error(error);
+							});
+					} else if (!message.system && !message.webhookId && (message.content || files.length)) {
+						forward({
+							iconURL: message.author.displayAvatarURL(),
+							name: message.member?.displayName ?? message.author.username,
+						}, files);
 					}
 					ticket = await client.prisma.ticket.update({
 						data,
@@ -326,7 +355,7 @@ module.exports = class extends Listener {
 									channel: message.channel,
 									guild: message.guild,
 									ticket: ticket && {
-										createdById: ticket.createdById,
+										creator: creatorMention(ticket, getMessage),
 										number: ticket.number,
 									},
 									user: message.member ?? message.author,

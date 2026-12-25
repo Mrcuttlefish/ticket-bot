@@ -3,6 +3,9 @@ const {
 	ApplicationCommandOptionType, MessageFlags, OverwriteType,
 } = require('discord.js');
 const { isThreadTicket } = require('../../lib/tickets/access');
+const {
+	ownerId, placeholderMember,
+} = require('../../lib/tickets/anonymous-member');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { getEmoji } = require('./priority');
 const {
@@ -97,7 +100,9 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 			});
 		}
 
-		const creator = await interaction.guild.members.fetch(ticket.createdById);
+		const creator = ticket.anonymousCreatorId
+			? placeholderMember(getMessage)
+			: await interaction.guild.members.fetch(ticket.createdById);
 		const newCategory = await client.prisma.category.findUnique({ where: { id: interaction.options.getInteger('category', true) } });
 		if (!newCategory || newCategory.guildId !== interaction.guild.id) {
 			return await interaction.editReply({
@@ -164,15 +169,15 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 
 			// decrement old's total and member count
 			$oldCategory.total--;
-			$oldCategory[ticket.createdById]--;
+			$oldCategory[ownerId(ticket)]--;
 
 			// increment new's totaL count
 			$newCategory.total ||= 0;
 			$newCategory.total++;
 
 			// increment new's member count
-			$newCategory[ticket.createdById] ||= 0;
-			$newCategory[ticket.createdById]++;
+			$newCategory[ownerId(ticket)] ||= 0;
+			$newCategory[ownerId(ticket)]++;
 
 			// these 3 could be done separately,
 			// but using `setParent`, `setName` etc instead of a single `edit` call increases the number of API requests
@@ -203,10 +208,11 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 							allow,
 							id: this.client.user.id,
 						},
-						{
+						// anonymous members aren't in the channel
+						...(ticket.anonymousCreatorId ? [] : [{
 							allow,
 							id: creator.id,
-						},
+						}]),
 						// keep members that were added to the ticket, and the claimer (upstream #514)
 						...interaction.channel.permissionOverwrites.cache
 							.filter(o => o.type === OverwriteType.Member && o.id !== creator.id && o.id !== this.client.user.id)

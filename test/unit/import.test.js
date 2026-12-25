@@ -92,3 +92,23 @@ test('importTicket rejects malformed IDs and unknown categories', () => {
 	}, GUILD, new Map([[7, 70]]), encrypt));
 	assert.throws(() => importTicket(exported(), GUILD, new Map(), encrypt));
 });
+
+test('importTicket keeps who anonymous people are, as private fields', () => {
+	const id = '500000000000000005';
+	const [ticket, messages] = importTicket({
+		anonymousCreatorId: '200000000000000002',
+		archivedMessages: [{
+			authorId: '1',
+			content: 'hello',
+			id: '600000000000000006',
+			realAuthorId: '200000000000000002',
+		}],
+		createdById: '300000000000000003',
+		id,
+		number: 1,
+		openingMessageId: '700000000000000007',
+	}, '100000000000000001', new Map(), text => text);
+	assert.equal(ticket.anonymousCreatorId, '200000000000000002');
+	assert.equal(messages[0].realAuthorId, '200000000000000002');
+	assert.equal(messages[0].authorId, '1');
+});

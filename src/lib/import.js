@@ -39,6 +39,7 @@ const userRef = id => ({
 });
 
 const TICKET_FIELDS = [
+	'anonymousCreatorId',
 	'closedAt',
 	'closedReason',
 	'createdAt',
@@ -71,6 +72,7 @@ function importTicket(raw, guildId, categoryMap, encrypt, questionMap) {
 	if (!Number.isSafeInteger(ticket.number)) throw new Error(`Invalid ticket number for ${id}`);
 	ticket.openingMessageId = snowflake(ticket.openingMessageId, 'openingMessageId');
 	ticket.referencesMessageId = optionalSnowflake(ticket.referencesMessageId, 'referencesMessageId');
+	if (ticket.anonymousCreatorId) ticket.anonymousCreatorId = snowflake(ticket.anonymousCreatorId, 'anonymousCreatorId');
 	ticket.closedReason &&= encrypt(ticket.closedReason);
 	ticket.topic &&= encrypt(ticket.topic);
 
@@ -100,7 +102,8 @@ function importTicket(raw, guildId, categoryMap, encrypt, questionMap) {
 
 	// messages are inserted separately with createMany, so `ticketId` must be forced to this ticket
 	const messages = (raw.archivedMessages ?? []).map(m => {
-		const message = pick(m, ['authorId', 'content', 'createdAt', 'deleted', 'edited', 'external', 'id']);
+		const message = pick(m, ['authorId', 'content', 'createdAt', 'deleted', 'edited', 'external', 'id', 'realAuthorId']);
+		if (message.realAuthorId) message.realAuthorId = snowflake(message.realAuthorId, 'realAuthorId');
 		message.ticketId = id;
 		message.content &&= encrypt(message.content);
 		return message;

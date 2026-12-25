@@ -11,7 +11,10 @@ const { AttachmentBuilder } = require('discord.js');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { formatChannelName } = require('../../lib/tickets/placeholders');
 const { pools } = require('../../lib/threads');
-const { anonymiseTranscript } = require('../../lib/tickets/anonymous');
+const {
+	ANONYMOUS_MEMBER_ID, anonymiseTranscript, stripIdentities,
+} = require('../../lib/tickets/anonymous');
+const { ownerId } = require('../../lib/tickets/anonymous-member');
 const { TRANSCRIPT_INCLUDE } = require('../../lib/tickets/transcript-file');
 const { buttonDenied } = require('../../lib/buttons');
 
@@ -56,7 +59,7 @@ module.exports = class TranscriptSlashCommand extends SlashCommand {
 
 	shouldAllowAccess(interaction, ticket) {
 		// the creator can always get their ticket, even from outside the guild
-		if (ticket.createdById === interaction.user.id) return true; // user not member (DMs)
+		if (ownerId(ticket) === interaction.user.id) return true; // user not member (DMs)
 		return this.isStaffFor(interaction, ticket);
 	}
 
@@ -80,6 +83,19 @@ module.exports = class TranscriptSlashCommand extends SlashCommand {
 		const client = this.client;
 
 		ticket = await pool.queue(w => w(ticket));
+		if (ticket.anonymousCreatorId) {
+			// the bot is saved as the creator (see lib/tickets/anonymous-member.js)
+			const name = client.i18n.getMessage(ticket.guild.locale, 'ticket.anonymous.member');
+			const member = {
+				discriminator: '0',
+				displayName: name,
+				userId: ANONYMOUS_MEMBER_ID,
+				username: name,
+			};
+			ticket.createdBy = member;
+			if (ticket.closedById === ticket.createdById) ticket.closedBy = member;
+		}
+		stripIdentities(ticket);
 		if (anonymise) anonymiseTranscript(ticket, client.i18n.getMessage(ticket.guild.locale, 'ticket.anonymous.staff'));
 
 		const channelName = formatChannelName(ticket.category.channelName, {
