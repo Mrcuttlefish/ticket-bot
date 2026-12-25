@@ -1591,10 +1591,7 @@ module.exports = class TicketManager {
 		if (!ticket?.open) return; // already closed (e.g. a close request accepted twice)
 		const getMessage = this.client.i18n.getLocale(ticket.guild.locale);
 
-		const { _count: { archivedMessages } } = await this.client.prisma.ticket.findUnique({
-			select: { _count: { select: { archivedMessages: true } } },
-			where: { id: ticket.id },
-		});
+		const archivedMessages = await this.client.prisma.archivedMessage.count({ where: { ticketId: ticket.id } });
 
 		/** @type {import("@prisma/client").Ticket} */
 		const data = {

@@ -1,5 +1,5 @@
 const {
-	getUsers, getViewer, serializeTicket, viewableWhere,
+	addMessageCounts, getUsers, getViewer, serializeTicket, viewableWhere,
 } = require('../../../../../lib/tickets/portal');
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -46,10 +46,7 @@ module.exports.get = fastify => ({
 		if (/^#?\d+$/.test(q)) where.number = parseInt(q.replace('#', ''));
 
 		const findMany = args => client.prisma.ticket.findMany({
-			include: {
-				_count: { select: { archivedMessages: true } },
-				category: true,
-			},
+			include: { category: true },
 			orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
 			where,
 			...args,
@@ -63,6 +60,8 @@ module.exports.get = fastify => ({
 			const matches = candidates.filter(t => t.topic?.toLowerCase().includes(q));
 			const start = query.cursor ? matches.findIndex(t => t.id === query.cursor) + 1 : 0;
 			tickets = matches.slice(start, start + limit);
+			const counted = await addMessageCounts(client, tickets.map(({ id }) => ({ id })));
+			for (const [i, { _count }] of counted.entries()) tickets[i].messageCount = _count.archivedMessages;
 			if (start + limit < matches.length) next = tickets[tickets.length - 1].id;
 		} else {
 			const rows = await findMany({
@@ -76,6 +75,7 @@ module.exports.get = fastify => ({
 				rows.length = limit;
 				next = rows[rows.length - 1].id;
 			}
+			await addMessageCounts(client, rows);
 			tickets = await Promise.all(rows.map(t => serializeTicket(t)));
 		}
 

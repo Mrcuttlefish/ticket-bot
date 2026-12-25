@@ -1,3 +1,4 @@
+/* eslint-disable no-underscore-dangle */
 /**
  * The archive portal API (upstream #337): ticket lists, transcripts, replies and closing from the web.
  * Routes are in src/routes/api/guilds/[guild]/tickets. The agreed response shapes are in the PR description.
@@ -272,6 +273,29 @@ async function serializeTicket(ticket) {
 }
 
 /**
+ * Add each ticket's number of archived messages (`_count`, like Prisma's own). Prisma's `_count` counts the messages
+ * of every ticket there is, however few are being listed.
+ * @template {object} T
+ * @param {import('client')} client
+ * @param {T[]} tickets ticket rows
+ * @returns {Promise<T[]>} the same tickets
+ */
+async function addMessageCounts(client, tickets) {
+	const counts = new Map();
+	const chunk = 500; // databases limit the number of parameters in a query
+	for (let i = 0; i < tickets.length; i += chunk) {
+		const rows = await client.prisma.archivedMessage.groupBy({
+			_count: { _all: true },
+			by: ['ticketId'],
+			where: { ticketId: { in: tickets.slice(i, i + chunk).map(ticket => ticket.id) } },
+		});
+		for (const row of rows) counts.set(row.ticketId, row._count._all);
+	}
+	for (const ticket of tickets) ticket._count = { archivedMessages: counts.get(ticket.id) ?? 0 };
+	return tickets;
+}
+
+/**
  * A `users` map for a list of tickets, from Discord's cache (the users may not be archived yet for open tickets).
  * @param {import('discord.js').Guild} guild
  * @param {string[]} ids
@@ -469,6 +493,7 @@ function checkWriteRequest(req) {
 module.exports = {
 	RateLimit,
 	STAFF_AUTHOR,
+	addMessageCounts,
 	canStillView,
 	canView,
 	checkWriteRequest,

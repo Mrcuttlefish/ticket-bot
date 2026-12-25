@@ -1,5 +1,5 @@
 const {
-	findViewableTicket, getPermissions, serializeTicket,
+	addMessageCounts, findViewableTicket, getPermissions, serializeTicket,
 } = require('../../../../../../lib/tickets/portal');
 const { pools } = require('../../../../../../lib/threads');
 const { canDo } = require('../../../../../../lib/buttons');
@@ -10,7 +10,6 @@ const { crypto } = pools;
 module.exports.get = fastify => ({
 	handler: async (req, res) => {
 		const found = await findViewableTicket(req, res, {
-			_count: { select: { archivedMessages: true } },
 			feedback: true,
 			questionAnswers: { include: { question: true } },
 		});
@@ -18,6 +17,7 @@ module.exports.get = fastify => ({
 		const {
 			staff, ticket,
 		} = found;
+		await addMessageCounts(req.routeOptions.config.client, [ticket]);
 		const permissions = getPermissions(ticket, req.user.id, staff);
 		// hide the close button from roles the close button's limits leave out (see lib/buttons.js)
 		if (permissions.canClose) {
