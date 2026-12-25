@@ -1,3 +1,4 @@
+const { findOrCreateGuild } = require('../../../../../lib/guild-settings');
 const { logAdminEvent } = require('../../../../../lib/logging.js');
 const {
 	DESTINATIONS, changedDestinations,
@@ -38,8 +39,7 @@ module.exports.get = fastify => ({
 		/** @type {import('client')} */
 		const client = req.routeOptions.config.client;
 		const id = req.params.guild;
-		const settings = await client.prisma.guild.findUnique({ where: { id } }) ??
-			await client.prisma.guild.create({ data: { id } });
+		const settings = await findOrCreateGuild(client, id);
 
 		const visible = present(settings, client.guilds.cache.get(id));
 		// the category and panel pages show some of these settings, but not where tickets go or who has access

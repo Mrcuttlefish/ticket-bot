@@ -36,7 +36,27 @@ async function getGuildSettings(client, id) {
 	return settings;
 }
 
+/**
+ * A server's settings from the database, adding the server with the defaults if it isn't there yet. The dashboard
+ * sends several requests at once, so another one may add it first.
+ * @param {import('client')} client
+ * @param {string} id
+ * @returns {Promise<import('@prisma/client').Guild>}
+ */
+async function findOrCreateGuild(client, id) {
+	const find = () => client.prisma.guild.findUnique({ where: { id } });
+	const settings = await find();
+	if (settings) return settings;
+	try {
+		return await client.prisma.guild.create({ data: { id } });
+	} catch (error) {
+		if (error.code !== 'P2002') throw error; // P2002: it already exists
+		return await find();
+	}
+}
+
 module.exports = {
+	findOrCreateGuild,
 	forgetGuildSettings,
 	getGuildSettings,
 };

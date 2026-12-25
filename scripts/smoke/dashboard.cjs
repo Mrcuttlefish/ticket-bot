@@ -24,6 +24,8 @@ const pages = [
 	[`/settings/${GUILD_ID}/feedback`],
 	[`/settings/${GUILD_ID}/statistics`],
 	[`/settings/${GUILD_ID}/history`],
+	[`/settings/${GUILD_ID}/polls`],
+	[`/settings/${GUILD_ID}/help`, 'What every setting does'],
 ];
 
 (async () => {

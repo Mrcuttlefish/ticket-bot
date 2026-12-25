@@ -1,0 +1,1 @@
+import{r as a}from"../chunks/BMX1ug8m.js";async function i({params:t,parent:e}){const{guild:o}=await e();a(307,`/settings/${t.guild}${o.viaDashboardRole?"":"/statistics"}`)}const s=Object.freeze(Object.defineProperty({__proto__:null,load:i},Symbol.toStringTag,{value:"Module"}));export{s as universal};
