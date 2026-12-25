@@ -2,12 +2,7 @@
 
 const ms = require('ms');
 const pkg = require('../../../package.json');
-const {
-	getAverageTimes, getAverageRating,
-} = require('../../lib/stats');
-const { pools } = require('../../lib/threads');
-
-const { stats } = pools;
+const { getAverages } = require('../../lib/averages');
 
 module.exports.get = () => ({
 	handler: async req => {
@@ -18,38 +13,22 @@ module.exports.get = () => ({
 		if (!cached) {
 			const [
 				categories,
-				members,
 				tags,
 				tickets,
-				closedTickets,
+				{
+					avgRating, avgResolutionTime, avgResponseTime,
+				},
 				users,
 			] = await Promise.all([
 				client.prisma.category.count(),
-				stats.queue(w => w.sum(client.guilds.cache.map(g => g.memberCount))),
 				client.prisma.tag.count(),
 				client.prisma.ticket.count(),
-				client.prisma.ticket.findMany({
-					select: {
-						closedAt: true,
-						createdAt: true,
-						feedback: { select: { rating: true } },
-						firstResponseAt: true,
-					},
-					where: {
-						firstResponseAt: { not: null },
-						open: false,
-					},
-				}),
+				getAverages(client.prisma),
 				client.prisma.user.aggregate({
 					_count: true,
 					_sum: { messageCount: true },
 				}),
 			]);
-			const {
-				avgResolutionTime,
-				avgResponseTime,
-			} = await getAverageTimes(closedTickets);
-			const avgRating = await getAverageRating(closedTickets);
 
 			cached = {
 				avatar: client.user.avatarURL(),
@@ -64,7 +43,7 @@ module.exports.get = () => ({
 					avgResponseTime: ms(avgResponseTime),
 					categories,
 					guilds: client.guilds.cache.size,
-					members,
+					members: client.guilds.cache.reduce((total, g) => total + g.memberCount, 0),
 					tags,
 					tickets,
 				},

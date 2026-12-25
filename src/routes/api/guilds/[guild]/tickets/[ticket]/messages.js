@@ -6,11 +6,6 @@ const {
 } = require('../../../../../../lib/tickets/portal');
 const { WEB_NONCE_PREFIX } = require('../../../../../../lib/tickets/anonymous');
 
-const ARCHIVE_INCLUDE = {
-	archivedRoles: true,
-	archivedUsers: true,
-};
-
 // 5 replies per 10 seconds per user
 const rateLimit = new RateLimit(5, 10_000);
 
@@ -31,7 +26,7 @@ module.exports.get = fastify => ({
 	handler: async (req, res) => {
 		/** @type {import('client')} */
 		const client = req.routeOptions.config.client;
-		const found = await findViewableTicket(req, res, ARCHIVE_INCLUDE);
+		const found = await findViewableTicket(req, res);
 		if (!found) return;
 		const { ticket } = found;
 		const limit = Math.min(Math.max(parseInt(req.query?.limit) || 100, 1), 200);
@@ -66,7 +61,7 @@ module.exports.post = fastify => ({
 		const invalid = checkWriteRequest(req);
 		if (invalid) return error(res, invalid.startsWith('Content-Type') ? 415 : 403, invalid);
 
-		const found = await findViewableTicket(req, res, ARCHIVE_INCLUDE);
+		const found = await findViewableTicket(req, res);
 		if (!found) return;
 		const {
 			guild, staff, ticket,
@@ -144,15 +139,8 @@ module.exports.post = fastify => ({
 		});
 		client.tickets.$stale.delete(ticket.id);
 
-		const fresh = await client.prisma.ticket.findUnique({
-			include: {
-				category: true,
-				...ARCHIVE_INCLUDE,
-			},
-			where: { id: ticket.id },
-		});
 		const archived = await client.prisma.archivedMessage.findUnique({ where: { id: sent.id } });
-		const [message] = archived ? await serializeMessages(client, fresh, [archived]) : [null];
+		const [message] = archived ? await serializeMessages(client, ticket, [archived]) : [null];
 		return res.code(201).send({ message });
 	},
 	onRequest: [fastify.authenticate, fastify.isMember],

@@ -20,7 +20,7 @@ function releaseExport(id) {
 	delete exportsRunning[id];
 	const tasks = exportTasks[id];
 	// cancel all still running tasks to prevent clogging up threads for an already aborted request
-	if (tasks && tasks.length > 0) {
+	if (tasks) {
 		tasks.forEach(task => {
 			try {
 				task.cancel();
@@ -109,7 +109,6 @@ module.exports.get = fastify => ({
 			return t;
 		});
 
-		// V1
 		const ticketsStream = Readable.from(ticketsGenerator());
 
 		async function* ticketsGenerator() {
@@ -129,10 +128,7 @@ module.exports.get = fastify => ({
 					take,
 					where: { guildId: id },
 				};
-				// create worker index array
-				if (!exportTasks[id]) {
-					exportTasks[id] = [];
-				}
+				const tasks = (exportTasks[id] ??= new Set());
 
 				do {
 					const batch = await client.prisma.ticket.findMany(findOptions);
@@ -145,71 +141,18 @@ module.exports.get = fastify => ({
 					// ! map (parallel) not for...of (serial)
 					yield* batch.map(async ticket => {
 						const task = pool.queue(w => w.exportTicket(ticket));
-						exportTasks[id].push(task);
-						return await task + '\n';
+						tasks.add(task);
+						try {
+							return await task + '\n';
+						} finally {
+							tasks.delete(task); // a finished task holds the whole ticket, so don't keep it until the end
+						}
 					});
-					// Readable.from(AsyncGenerator) seems to be faster than pushing to a Readable with an empty `read()` function
-					// for (const ticket of batch) {
-					// 	pool
-					// 		.queue(worker => worker.exportTicket(ticket))
-					// 		.then(string => ticketsStream.push(string + '\n'));
-					// }
 				} while (!done);
 			} finally {
 				ticketsStream.push(null); // ! extremely important
 			}
 		}
-
-		// V2
-		// const ticketsStream = Readable.from(ticketsGenerator());
-		// async function* ticketsGenerator() {
-		// 	try {
-		// 		let done = false;
-		// 		const take = 50;
-		// 		const findOptions = {
-		// 			include: {
-		// 				archivedChannels: true,
-		// 				archivedMessages: true,
-		// 				archivedRoles: true,
-		// 				archivedUsers: true,
-		// 				feedback: true,
-		// 				questionAnswers: true,
-		// 			},
-		// 			orderBy: { id: 'asc' },
-		// 			take,
-		// 			where: { guildId: id },
-		// 		};
-		// 		// create worker index array
-		// 		if (!exportTasks[id]) {
-		// 			exportTasks[id] = [];
-		// 		}
-		//
-		// 		do {
-		// 			const batch = await client.prisma.ticket.findMany(findOptions);
-		// 			if (batch.length < take) {
-		// 				done = true;
-		// 			} else {
-		// 				findOptions.skip = 1;
-		// 				findOptions.cursor = { id: batch[take - 1].id };
-		// 			}
-		// 			// ! map (parallel) not for...of (serial)
-		// 			// yield* batch.map(async ticket => (await pool.queue(w => w.exportTicket(ticket)) + '\n'));
-		// 			client.log.info(`Batch ${exportTasks[id].length}: queued`);
-		// 			const queuedPool = pool.queue(async w => w.exportTicketBatch(batch));
-		// 			exportTasks[id].push(queuedPool);
-		// 			queuedPool.then(result => {
-		// 				const qPool = queuedPool;
-		// 				const index = exportTasks[id].indexOf(qPool);
-		// 				client.log.info(`Batch ${index}: finished`);
-		// 				// Maybe remove task from list, but not for now, as we do that at the end
-		// 				// exportTasks[id].splice(index, 1);
-		// 			});
-		// 		} while (!done);
-		// 	} finally {
-		// 		yield* exportTasks[id];
-		// 		ticketsStream.push(null); // ! extremely important
-		// 	}
-		// }
 
 		// the icon is optional; failing to download it (e.g. the CDN is down or blocked) mustn't fail the export
 		try {

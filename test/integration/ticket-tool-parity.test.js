@@ -101,8 +101,13 @@ test('kept channels: messages after closing are not archived or counted as activ
 	const {
 		channel, client, staff,
 	} = await openTicket({ keepClosedFor: 0 });
+	await client.tickets.settle(); // the opening message is archived in the background
 	await closeNow(client, channel, staff.id);
-	const before = await client.prisma.ticket.findUnique({ where: { id: channel.id } });
+	const include = { _count: { select: { archivedMessages: true } } };
+	const before = await client.prisma.ticket.findUnique({
+		include,
+		where: { id: channel.id },
+	});
 	const MessageCreate = require('../../src/listeners/client/messageCreate');
 	const { makeMessage } = require('../helpers/discord');
 	const message = makeMessage(channel, {
@@ -112,10 +117,10 @@ test('kept channels: messages after closing are not archived or counted as activ
 	});
 	await runComponent(MessageCreate, client, message);
 	const after = await client.prisma.ticket.findUnique({
-		include: { _count: { select: { archivedMessages: true } } },
+		include,
 		where: { id: channel.id },
 	});
-	assert.equal(after._count.archivedMessages, 0); // eslint-disable-line no-underscore-dangle
+	assert.deepEqual(after._count, before._count); // eslint-disable-line no-underscore-dangle
 	assert.deepEqual(after.lastMessageAt, before.lastMessageAt);
 });
 

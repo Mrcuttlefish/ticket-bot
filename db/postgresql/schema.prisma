@@ -31,6 +31,7 @@ model ArchivedMessage {
   ticket    Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   ticketId  String       @db.VarChar(19)
 
+  @@index([ticketId, createdAt])
   @@map("archivedMessages")
 }
 
@@ -126,6 +127,7 @@ model Category {
   totalLimit         Int        @default(50)
   workingHours       Json? // overrides the guild working hours; null: use the guild setting
 
+  @@index([guildId])
   @@map("categories")
 }
 
@@ -140,6 +142,7 @@ model Feedback {
   user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId    String?  @db.VarChar(19)
 
+  @@index([guildId])
   @@map("feedback")
 }
 
@@ -201,6 +204,7 @@ model Question {
   type        QuestionType     @default(TEXT)
   value       String?          @db.Text
 
+  @@index([categoryId])
   @@map("questions")
 }
 
@@ -215,6 +219,8 @@ model QuestionAnswer {
   userId     String   @db.VarChar(19)
   value      String?  @db.Text
 
+  @@index([ticketId])
+  @@index([questionId])
   @@map("questionAnswers")
 }
 
@@ -274,6 +280,10 @@ model Ticket {
   questionAnswers     QuestionAnswer[]
 
   @@unique([guildId, number])
+  @@index([categoryId, open])
+  @@index([createdById, open])
+  @@index([referencesTicketId])
+  @@index([channelDeleteAt])
   @@map("tickets")
 }
 

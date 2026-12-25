@@ -43,7 +43,8 @@ module.exports = class TicketsSlashCommand extends SlashCommand {
 		const client = this.client;
 
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-		await client.application.commands.fetch();
+		// fetched when the bot starts (see ready.js)
+		if (client.application.commands.cache.size === 0) await client.application.commands.fetch();
 
 		const member = interaction.options.getMember('member', false) ?? interaction.member;
 		const ownOrOther = member.id === interaction.member.id ? 'own' : 'other';

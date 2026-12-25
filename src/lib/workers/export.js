@@ -1,8 +1,15 @@
 const { expose } = require('threads/worker');
-const { decrypt } = require('../crypto');
+const {
+	decrypt, prepare,
+} = require('../crypto');
 
 expose({
-	exportTicket(ticket) {
+	async exportTicket(ticket) {
+		await prepare([
+			...ticket.archivedUsers.flatMap(user => [user.displayName, user.username]),
+			...ticket.archivedMessages.map(message => message.content),
+		]);
+
 		ticket.archivedMessages = ticket.archivedMessages.map(message => {
 			message.content &&= decrypt(message.content);
 			return message;

@@ -12,6 +12,7 @@ const {
 const {
 	getCommonGuilds,
 	isStaff,
+	isStaffOnline,
 } = require('../../lib/users');
 const ms = require('ms');
 const { handleGhostPing } = require('../../lib/tickets/ghost-ping');
@@ -23,7 +24,7 @@ const { matchTagPatterns } = require('../../lib/security');
 const {
 	fillTagPlaceholders, getGuildTags,
 } = require('../../lib/tags');
-const { ticketMembers } = require('../../lib/tickets/access');
+const { getGuildSettings } = require('../../lib/guild-settings');
 const emoji = require('node-emoji');
 const { buttonEmoji } = require('../../lib/icons');
 
@@ -191,7 +192,7 @@ module.exports = class extends Listener {
 					});
 			}
 		} else {
-			const settings = await client.prisma.guild.findUnique({ where: { id: message.guild.id } });
+			const settings = await getGuildSettings(client, message.guild.id);
 			if (!settings) return;
 			const getMessage = client.i18n.getLocale(settings.locale);
 			let ticket = await client.prisma.ticket.findUnique({
@@ -275,13 +276,7 @@ module.exports = class extends Listener {
 					const key = `offline/${message.channel.id}`;
 					// the notice is sent at most once an hour, so staff are only counted when it could be sent
 					if (!await client.keyv.has(key)) {
-						let online = 0;
-						for (const member of await ticketMembers(message.channel)) {
-							if (member.user.bot) continue;
-							if (!await isStaff(message.channel.guild, member.id)) continue;
-							if (member.presence && member.presence.status !== 'offline') online++;
-						}
-						if (online === 0) {
+						if (!await isStaffOnline(message.channel)) {
 							await message.channel.send({
 								embeds: [
 									new EmbedBuilder()
