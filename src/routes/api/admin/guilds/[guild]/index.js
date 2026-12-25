@@ -1,3 +1,4 @@
+const { findOrCreateGuild } = require('../../../../../lib/guild-settings');
 /* eslint-disable no-underscore-dangle */
 const { logAdminEvent } = require('../../../../../lib/logging.js');
 const { iconURL } = require('../../../../../lib/misc');
@@ -40,9 +41,7 @@ module.exports.get = fastify => ({
 
 		if (!cached) {
 			const guild = client.guilds.cache.get(id);
-			const settings =
-				await client.prisma.guild.findUnique({ where: { id } }) ??
-				await client.prisma.guild.create({ data: { id } });
+			const settings = await findOrCreateGuild(client, id);
 			const [
 				categories,
 				tags,

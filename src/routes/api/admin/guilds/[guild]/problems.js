@@ -1,3 +1,4 @@
+const { findOrCreateGuild } = require('../../../../../lib/guild-settings');
 const { PermissionsBitField } = require('discord.js');
 const { PERMISSIONS } = require('../../../../../lib/dashboard-permissions');
 
@@ -7,8 +8,7 @@ module.exports.get = fastify => ({
 		const client = req.routeOptions.config.client;
 		const id = req.params.guild;
 		const guild = client.guilds.cache.get(id);
-		const settings = await client.prisma.guild.findUnique({ where: { id } }) ??
-			await client.prisma.guild.create({ data: { id } });
+		const settings = await findOrCreateGuild(client, id);
 		const problems = [];
 
 		if (settings.logChannel) {
