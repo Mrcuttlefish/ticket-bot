@@ -387,6 +387,8 @@ test('who sent an anonymous reply is kept even when messages aren\'t archived', 
 		url: `${t.adminURL}/import`,
 	});
 	assert.match(imported.body, /All data has been imported/);
+	const kept = await t.client.prisma.identityRecord.findMany({ where: { guildId: t.guild.id } });
+	assert.deepEqual(kept.map(record => record.recordId).sort(), visible, 'the replaced data\'s identities are kept too');
 	const after = await t.row(channel);
 	assert.deepEqual(after.anonymousReplies.map(reply => [reply.id, reply.userId]).sort(), replies.map(reply => [reply.id, reply.userId]).sort());
 	assert.equal(after.anonymousStaff, true, 'older exports: from the category');
@@ -463,4 +465,102 @@ test('staff roles and categories stop working as soon as they\'re deleted', asyn
 	assert.equal((await api.as(t.admin.id)('DELETE', `${t.adminURL}/categories/${category.id}`)).status, 200);
 	assert.equal(await t.client.tickets.getCategory(category.id), null);
 	assert.equal(await isStaff(t.guild, t.staff.id), false);
+});
+
+/** An anonymous member's ticket with an anonymous reply, and an anonymous poll with a vote */
+async function anonymousData(t) {
+	const channel = await t.open();
+	await t.client.tickets.claim(makeInteraction({
+		channel,
+		member: t.staff,
+	}));
+	await t.say(channel, t.staff, 'a secret answer');
+	await eventually(async () => {
+		const row = await t.row(channel);
+		return row.anonymousReplies.length === 1 && row.archivedMessages.some(m => m.realAuthorId);
+	});
+	assert.ok(await t.client.tickets.archiver.saveMessage(channel.id, makeMessage(channel, {
+		author: t.staff.user,
+		content: 'from before authors were hidden',
+	})));
+	const poll = await t.client.prisma.poll.create({
+		data: {
+			anonymous: true,
+			channelId: channel.id,
+			createdById: t.staff.id,
+			guildId: t.guild.id,
+			options: ['Yes', 'No'],
+			question: 'Secret question?',
+			votes: {
+				create: [{
+					option: 1,
+					userId: t.creator.id,
+				}],
+			},
+		},
+	});
+	return {
+		channel,
+		poll,
+		records: () => t.client.prisma.identityRecord.findMany({ where: { guildId: t.guild.id } }),
+		row: await t.row(channel),
+	};
+}
+
+const DELETIONS = {
+	'a category is deleted': t => api.as(t.admin.id)('DELETE', `${t.adminURL}/categories/${t.category.id}`),
+	'the server is reset': t => api.as(t.admin.id)('DELETE', t.adminURL),
+};
+
+for (const [what, erase] of Object.entries(DELETIONS)) {
+	test(`who anonymous people are is kept when ${what}`, async () => {
+		const t = await setup({ anonymousCreator: true });
+		const {
+			channel, poll, records, row,
+		} = await anonymousData(t);
+		assert.equal(row.anonymousCreatorId, t.creator.id);
+		assert.equal((await erase(t)).status, 200);
+		assert.equal(await t.row(channel), null, 'the ticket is deleted');
+
+		const kept = await records();
+		const of = kind => kept.filter(record => record.kind === kind).map(record => [record.recordId, record.userId]).sort();
+		assert.deepEqual(of('TICKET_OPENED'), [[channel.id, t.creator.id]]);
+		assert.deepEqual(of('TICKET_CLAIMED'), [[channel.id, t.staff.id]]);
+		const messages = [
+			...row.anonymousReplies.map(reply => reply.id),
+			...row.archivedMessages.filter(m => m.realAuthorId || m.authorId === t.staff.id).map(m => m.id),
+		];
+		assert.ok(messages.length >= 2);
+		for (const id of messages) assert.ok(of('MESSAGE').some(([recordId, userId]) => recordId === id && userId === t.staff.id), id);
+		const reset = what === 'the server is reset';
+		assert.deepEqual(of('POLL_CREATED'), reset ? [[poll.id, t.staff.id]] : [], 'polls are only deleted by a reset');
+		assert.deepEqual(of('POLL_VOTED'), reset ? [[poll.id, t.creator.id]] : []);
+		assert.ok(kept.every(record => record.deletedById === t.admin.id), 'and who deleted them');
+		assert.ok(!JSON.stringify(kept).includes('secret'), 'not what they wrote');
+
+		// the server can still be used, and doing it again doesn't fail
+		assert.equal((await api.as(t.admin.id)('DELETE', t.adminURL)).status, 200);
+		assert.ok((await records()).length >= kept.length);
+	});
+}
+
+test('only the owner\'s export has the kept identities, and ordinary people aren\'t kept', async () => {
+	const { exportIdentities } = require('../../src/lib/identity-records');
+	const t = await setup({ anonymousCreator: true });
+	await anonymousData(t);
+	await DELETIONS['the server is reset'](t);
+	let lines = '';
+	for await (const line of exportIdentities(t.client, t.guild.id)) lines += line;
+	assert.ok(lines.includes(t.creator.id) && lines.includes(t.staff.id));
+	for (const path of ['', '/tickets', '/categories', '/statistics?days=7']) {
+		const { text } = await api.as(t.admin.id)('GET', t.adminURL + path);
+		assert.ok(!text.includes(t.creator.id) && !text.includes(t.staff.id), path);
+	}
+	assert.equal((await api.as(t.admin.id)('GET', `${t.adminURL}/export`)).status, 403, 'managers can\'t export');
+
+	const normal = await setup({ anonymous: false });
+	const channel = await normal.open();
+	await normal.say(channel, normal.staff, 'hello');
+	await DELETIONS['the server is reset'](normal);
+	assert.equal(await normal.client.prisma.identityRecord.count({ where: { guildId: normal.guild.id } }), 0);
 });

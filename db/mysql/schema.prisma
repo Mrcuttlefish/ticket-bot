@@ -342,6 +342,24 @@ model AuditLog {
 
 // polls run by the bot (/poll and the dashboard). `anonymous` hides the voters and the creator from everyone in the
 // server; who they are is always stored, for safety or legal reasons (see lib/polls/manager.js)
+/// Who the anonymous people in deleted tickets and polls were (see src/lib/identity-records.js). Deliberately has no relation
+/// to the guild, so that deleting the server's data keeps it. Never shown outside the database and owner export.
+model IdentityRecord {
+  createdAt   DateTime
+  deletedAt   DateTime @default(now())
+  deletedById String   @db.VarChar(19)
+  guildId     String   @db.VarChar(19)
+  id          String   @id
+  kind        String
+  option      Int?
+  recordId    String
+  reference   String?
+  userId      String   @db.VarChar(19)
+
+  @@index([guildId])
+  @@map("identity_records")
+}
+
 model Poll {
   anonymous   Boolean
   channelId   String     @db.VarChar(19)

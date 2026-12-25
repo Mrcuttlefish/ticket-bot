@@ -44,10 +44,11 @@ spinner.succeed(`Parsed ${options.file}`);
 const queries = [
 	prisma.guild.deleteMany(),
 	prisma.user.deleteMany(),
+	prisma.identityRecord.deleteMany(),
 ];
 
 for (const [model, data] of dump) queries.push(prisma[model].createMany({ data }));
 spinner = ora('Importing').start();
-const [,, ...results] = await prisma.$transaction(queries);
+const [,,, ...results] = await prisma.$transaction(queries);
 for (const idx in results) spinner.succeed(`Imported ${results[idx].count} into ${dump[idx][0]}`);
 process.exit(0);

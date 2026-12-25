@@ -3,6 +3,7 @@ const archiver = require('archiver');
 const { iconURL } = require('../../../../../lib/misc');
 const pkg = require('../../../../../../package.json');
 const { pools } = require('../../../../../lib/threads');
+const { exportIdentities } = require('../../../../../lib/identity-records');
 const { exportPolls } = require('../../../../../lib/polls/transfer');
 
 const { export: pool } = pools;
@@ -166,6 +167,8 @@ module.exports.get = fastify => ({
 		archive.append(JSON.stringify(settings), { name: 'settings.json' });
 		archive.append(ticketsStream, { name: 'tickets.jsonl' });
 		archive.append(Readable.from(exportPolls(client, id)), { name: 'polls.jsonl' });
+		// who the anonymous people in deleted tickets and polls were
+		archive.append(Readable.from(exportIdentities(client, id)), { name: 'identities.jsonl' });
 		archive.finalize(); // ! do not await
 
 		const cleanGuildName = guild.name.replace(/\W/g, '_').replace(/_+/g, '_');
