@@ -4,6 +4,9 @@ const { PLACEHOLDER_IDS } = require('./anonymous');
 
 const { crypto } = pools;
 
+// roles, users and channels to remember as archived, across all tickets
+const MAX_ARCHIVED = 20_000;
+
 /**
  * Returns highest (roles.highest) hoisted role, or everyone
  * @param {import("discord.js").GuildMember} member
@@ -15,6 +18,31 @@ module.exports = class TicketArchiver {
 	constructor(client) {
 		/** @type {import("client")} */
 		this.client = client;
+		/**
+		 * What each ticket's archive has for its roles, users and channels: most messages are from people who have
+		 * already written in the ticket, and only the message itself is new.
+		 * @type {Map<string, string>}
+		 */
+		this.$archived = new Map();
+	}
+
+	/**
+	 * @param {Map<string, string>} written
+	 */
+	remember(written) {
+		for (const [key, value] of written) {
+			this.$archived.delete(key); // so it's added again at the end, as the newest
+			this.$archived.set(key, value);
+		}
+		for (const key of this.$archived.keys()) {
+			if (this.$archived.size <= MAX_ARCHIVED) break;
+			this.$archived.delete(key);
+		}
+	}
+
+	/** Forget what has been archived, when the rows may have been deleted or replaced. */
+	forget() {
+		this.$archived.clear();
 	}
 
 	/** Add or update a message
@@ -39,6 +67,20 @@ module.exports = class TicketArchiver {
 		const channels = new Set(message.mentions.channels.values());
 		const members = new Set(message.mentions.members.values());
 		const roles = new Set(message.mentions.roles.values());
+		// what's written with this message, to remember once it has been saved
+		const written = new Map();
+		let skipped = false;
+		/** Whether a role, user or channel has to be written, or the ticket's archive already has it as it is now. */
+		const changed = (type, id, values) => {
+			const key = `${ticketId}/${type}/${id}`;
+			const value = JSON.stringify(values);
+			if (this.$archived.get(key) === value) {
+				skipped = true;
+				return false;
+			}
+			written.set(key, value);
+			return true;
+		};
 
 		try {
 			const queries = [];
@@ -50,40 +92,16 @@ module.exports = class TicketArchiver {
 				roles.add(hoistedRole(member));
 			}
 
-			// archived users reference archived roles, so this has to run after the role queries below
-			const authorQueries = [];
-			if (!message.member && message.author) {
-				const everyone = message.guild.roles.everyone;
-				roles.add(everyone);
-				authorQueries.push(
-					this.client.prisma.archivedUser.upsert({
-						create: {
-							avatar: message.author.avatar,
-							bot: message.author.bot,
-							discriminator: message.author.discriminator,
-							displayName: await crypto.queue(w => w.encrypt(message.author.displayName ?? message.author.username)),
-							roleId: everyone.id,
-							ticketId,
-							userId: message.author.id,
-							username: await crypto.queue(w => w.encrypt(message.author.username)),
-						},
-						select: { ticketId: true },
-						update: {},
-						where: {
-							ticketId_userId: {
-								ticketId,
-								userId: message.author.id,
-							},
-						},
-					}),
-				);
-			}
+			const everyone = message.guild.roles.everyone;
+			if (!message.member && message.author) roles.add(everyone);
 
+			// archived users reference archived roles, and messages reference users, so the order matters
 			for (const role of roles) {
 				const data = {
 					colour: role.hexColor.slice(1),
 					name: role.name,
 				};
+				if (!changed('role', role.id, data)) continue;
 				queries.push(
 					this.client.prisma.archivedRole.upsert({
 						create: {
@@ -103,15 +121,49 @@ module.exports = class TicketArchiver {
 				);
 			}
 
+			if (!message.member && message.author) {
+				// an existing row is kept as it is (it may be from when they were a member)
+				if (this.$archived.has(`${ticketId}/user/${message.author.id}`)) {
+					skipped = true;
+				} else {
+					queries.push(
+						this.client.prisma.archivedUser.upsert({
+							create: {
+								avatar: message.author.avatar,
+								bot: message.author.bot,
+								discriminator: message.author.discriminator,
+								displayName: await crypto.queue(w => w.encrypt(message.author.displayName ?? message.author.username)),
+								roleId: everyone.id,
+								ticketId,
+								userId: message.author.id,
+								username: await crypto.queue(w => w.encrypt(message.author.username)),
+							},
+							select: { ticketId: true },
+							update: {},
+							where: {
+								ticketId_userId: {
+									ticketId,
+									userId: message.author.id,
+								},
+							},
+						}),
+					);
+					written.set(`${ticketId}/user/${message.author.id}`, '');
+				}
+			}
+
 			for (const member of members) {
 				const data = {
 					avatar: member.avatar || member.user.avatar, // TODO: save avatar in user/avatars/
 					bot: member.user.bot,
 					discriminator: member.user.discriminator,
-					displayName: member.displayName ? await crypto.queue(w => w.encrypt(member.displayName)) : null,
-					roleId: !!member && hoistedRole(member).id,
-					username: await crypto.queue(w => w.encrypt(member.user.username)),
+					displayName: member.displayName || null,
+					roleId: hoistedRole(member).id,
+					username: member.user.username,
 				};
+				if (!changed('user', member.user.id, data)) continue;
+				data.displayName &&= await crypto.queue(w => w.encrypt(member.displayName));
+				data.username = await crypto.queue(w => w.encrypt(member.user.username));
 				queries.push(
 					this.client.prisma.archivedUser.upsert({
 						create: {
@@ -137,6 +189,7 @@ module.exports = class TicketArchiver {
 					name: channel.name,
 					ticketId,
 				};
+				if (!changed('channel', channel.id, data)) continue;
 				queries.push(
 					this.client.prisma.archivedChannel.upsert({
 						create: data,
@@ -184,8 +237,8 @@ module.exports = class TicketArchiver {
 				}),
 			);
 
-			queries.splice(roles.size, 0, ...authorQueries); // after the roles, before the message
 			const result = await this.client.prisma.$transaction(queries);
+			this.remember(written);
 			getPortalEvents(this.client).emit('message', {
 				messageId: message.id,
 				ticketId,
@@ -195,6 +248,12 @@ module.exports = class TicketArchiver {
 			if (error?.code === 'P2002' && attempt < 3) {
 				// messages sent close together archive the same roles and users at the same time; upserts aren't
 				// atomic (find, then create), so one can fail on the primary key. Trying again updates the row instead.
+				return await this.saveMessage(ticketId, message, external, attempt + 1);
+			}
+			if (error?.code === 'P2003' && skipped && attempt < 3) {
+				// the author's row isn't there after all (e.g. the server's data was replaced by an import), so write
+				// everything again
+				this.forget();
 				return await this.saveMessage(ticketId, message, external, attempt + 1);
 			}
 			if (error?.code === 'P2003') {

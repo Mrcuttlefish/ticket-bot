@@ -13,15 +13,15 @@ const {
 	TICKET_ACCESS_REFUSED, changedTicketAccess,
 } = require('../../../../../../lib/dashboard-roles');
 const {
-	getAverageTimes, getAverageRating,
-} = require('../../../../../../lib/stats');
+	getGroupedAverages, toAverages,
+} = require('../../../../../../lib/averages');
 
 module.exports.get = fastify => ({
 	handler: async req => {
 		/** @type {import('client')} */
 		const client = req.routeOptions.config.client;
 
-		let { categories } = await client.prisma.guild.findUnique({
+		const { categories } = await client.prisma.guild.findUnique({
 			select: {
 				categories: {
 					select: {
@@ -34,48 +34,29 @@ module.exports.get = fastify => ({
 						name: true,
 						requiredRoles: true,
 						staffRoles: true,
-						tickets: {
-							select: {
-								closedAt: true,
-								createdAt: true,
-							    feedback: { select: { rating: true } },
-								firstResponseAt: true,
-							},
-							where: {
-								firstResponseAt: { not: null },
-								open: false,
-							},
-						},
 					},
 				},
 			},
 			where: { id: req.params.guild },
 		});
 
-		categories = await Promise.all(
-			categories.map(async category => {
-				const {
-					avgResolutionTime,
-					avgResponseTime,
-				} = await getAverageTimes(category.tickets);
-				const avgRating = await getAverageRating(category.tickets);
-				category = {
-					...category,
-					// dashboard roles are for settings only, without statistics (see users.js getDashboardPermissions)
-					stats: req.viaDashboardRole
-						? undefined
-						: {
-							avgRating: avgRating.toFixed(1),
-							avgResolutionTime: ms(avgResolutionTime),
-							avgResponseTime: ms(avgResponseTime),
-						},
-				};
-				delete category.tickets;
-				return category;
-			}),
-		);
+		// dashboard roles are for settings only, without statistics (see users.js getDashboardPermissions)
+		if (req.viaDashboardRole) return categories;
 
-		return categories;
+		const averages = await getGroupedAverages(client.prisma, 'categoryId', { guildId: req.params.guild });
+		return categories.map(category => {
+			const {
+				avgRating, avgResolutionTime, avgResponseTime,
+			} = averages.get(category.id) ?? toAverages();
+			return {
+				...category,
+				stats: {
+					avgRating: avgRating.toFixed(1),
+					avgResolutionTime: ms(avgResolutionTime),
+					avgResponseTime: ms(avgResponseTime),
+				},
+			};
+		});
 	},
 	// panels are made of categories
 	onRequest: [fastify.authenticate, fastify.canManage('categories', 'panels')],

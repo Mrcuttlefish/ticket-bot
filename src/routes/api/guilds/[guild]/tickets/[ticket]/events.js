@@ -104,11 +104,7 @@ module.exports.get = fastify => ({
 				const [row, fresh] = await Promise.all([
 					client.prisma.archivedMessage.findUnique({ where: { id: messageId } }),
 					client.prisma.ticket.findUnique({
-						include: {
-							archivedRoles: true,
-							archivedUsers: true,
-							category: true,
-						},
+						include: { category: true },
 						where: { id: ticket.id },
 					}),
 				]);

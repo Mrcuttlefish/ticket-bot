@@ -40,14 +40,16 @@ module.exports = class extends Listener {
 
 		let content = message.cleanContent;
 
-		const logEvent = (await message.guild.fetchAuditLogs({
+		// the bot's own messages aren't logged, so who deleted them doesn't matter
+		const logged = message.author?.id !== client.user.id && !message.flags.has(MessageFlags.Ephemeral);
+		const logEvent = logged && (await message.guild.fetchAuditLogs({
 			limit: 1,
 			type: AuditLogEvent.MessageDelete,
 		})).entries.first();
 
 		if (resolveCategorySettings(ticket.guild, ticket.category).archive) {
 			try {
-				await client.prisma.archivedMessage.update({
+				const archived = await client.prisma.archivedMessage.update({
 					data: { deleted: true },
 					where: { id: message.id },
 				});
@@ -55,7 +57,6 @@ module.exports = class extends Listener {
 					messageId: message.id,
 					ticketId: ticket.id,
 				});
-				const archived = await client.prisma.archivedMessage.findUnique({ where: { id: message.id } });
 				if (archived?.content) {
 					if (!content) {
 						const string = await crypto.queue(w => w.decrypt(archived.content));
@@ -75,7 +76,7 @@ module.exports = class extends Listener {
 		let {
 			executor,
 			target,
-		} = logEvent ?? {};
+		} = logEvent || {};
 
 		executor ||= undefined;
 		if (target?.id !== message.author?.id) executor = undefined;
@@ -88,7 +89,7 @@ module.exports = class extends Listener {
 			}
 		}
 
-		if (message.author.id !== client.user.id && !message.flags.has(MessageFlags.Ephemeral)) {
+		if (logged) {
 			await logMessageEvent(this.client, {
 				action: 'delete',
 				diff: {

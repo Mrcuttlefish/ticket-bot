@@ -279,6 +279,7 @@ model Ticket {
 
   @@unique([guildId, number])
   @@index([anonymousCreatorId])
+  @@index([channelDeleteAt])
   @@map("tickets")
 }
 

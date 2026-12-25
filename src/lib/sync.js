@@ -18,14 +18,17 @@ async function isGone(client, id) {
  */
 module.exports = async client => {
 	// load ticket numbers
-	const guilds = await client.prisma.guild.findMany({ select: { id: true } });
-	for (const guild of guilds) {
-		const { _max: { number: max } } = await client.prisma.ticket.aggregate({
+	const [guilds, numbers] = await Promise.all([
+		client.prisma.guild.findMany({ select: { id: true } }),
+		client.prisma.ticket.groupBy({
 			_max: { number: true },
-			where: { guildId: guild.id },
-		});
-		client.tickets.$numbers[guild.id] = max ?? 0;
-	}
+			by: ['guildId'],
+		}),
+	]);
+	const highest = new Map(numbers.map(({
+		_max, guildId,
+	}) => [guildId, _max.number]));
+	for (const guild of guilds) client.tickets.$numbers[guild.id] = highest.get(guild.id) ?? 0;
 
 	// load total number of open tickets
 	const categories = await client.prisma.category.findMany({
@@ -59,9 +62,9 @@ module.exports = async client => {
 			const guild = client.guilds.cache.get(ticket.guildId);
 			// archived threads (thread tickets) aren't cached, so only close tickets whose channel Discord says is gone
 			if (guild && guild.available && !client.channels.cache.has(ticket.id) && await isGone(client, ticket.id)) {
-				deleted += 0;
 				try {
 					await client.tickets.finallyClose(ticket.id, { reason: 'channel deleted' });
+					deleted++;
 				} catch (error) {
 					client.log.warn('Failed to close ticket', ticket.id);
 					client.log.error(error);

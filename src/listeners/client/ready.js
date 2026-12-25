@@ -3,11 +3,9 @@ const { ActivityType } = require('discord.js');
 const ms = require('ms');
 const sync = require('../../lib/sync');
 const checkForUpdates = require('../../lib/updates');
-const {
-	getAverageTimes,
-	getAverageRating,
-	sendToHouston,
-} = require('../../lib/stats');
+const { getAverages } = require('../../lib/averages');
+const { sendToHouston } = require('../../lib/stats');
+const { startJob } = require('../../lib/jobs');
 const handleStaleTickets = require('../../lib/stale');
 const { runAutomations } = require('../../lib/automations');
 const { deleteExpiredChannels } = require('../../lib/tickets/closed');
@@ -76,29 +74,25 @@ module.exports = class extends Listener {
 				const cacheKey = 'cache/presence';
 				let cached = await client.keyv.get(cacheKey);
 				if (!cached) {
-					const tickets = await client.prisma.ticket.findMany({
-						select: {
-							closedAt: true,
-							createdAt: true,
-							feedback: { select: { rating: true } },
-							firstResponseAt: true,
+					const [
+						totalTickets,
+						openTickets,
+						{
+							avgRating, avgResolutionTime, avgResponseTime,
 						},
-					});
-					const closedTickets = tickets.filter(t => t.closedAt);
-					const closedTicketsWithResponse = closedTickets.filter(t => t.firstResponseAt);
-					const {
-						avgResolutionTime,
-						avgResponseTime,
-					} = await getAverageTimes(closedTicketsWithResponse);
-					const avgRating = await getAverageRating(closedTickets);
+					] = await Promise.all([
+						client.prisma.ticket.count(),
+						client.prisma.ticket.count({ where: { closedAt: null } }),
+						getAverages(client.prisma, {}, { rateAll: true }),
+					]);
 
 					cached = {
 						avgRating: avgRating.toFixed(1),
 						avgResolutionTime: ms(avgResolutionTime),
 						avgResponseTime: ms(avgResponseTime),
 						guilds: client.guilds.cache.size,
-						openTickets: tickets.length - closedTickets.length,
-						totalTickets: tickets.length,
+						openTickets,
+						totalTickets,
 					};
 					await client.keyv.set(cacheKey, cached, ms('15m'));
 				}
@@ -122,16 +116,14 @@ module.exports = class extends Listener {
 				next++;
 				if (next === client.config.presence.activities.length) next = 0;
 			};
-			setPresence();
-			if (client.config.presence.activities.length > 1) setInterval(() => setPresence(), client.config.presence.interval * 1000);
+			startJob(client, 'presence', setPresence, client.config.presence.activities.length > 1 ? client.config.presence.interval * 1000 : null, { now: true });
 		} else {
 			client.log.info('Presence activities are disabled');
 		}
 
 		// stats posting
 		if (client.config.stats) {
-			sendToHouston(client);
-			setInterval(() => sendToHouston(client), ms('12h'));
+			startJob(client, 'stats', () => sendToHouston(client), ms('12h'), { now: true });
 		}
 
 		if (client.config.updates) {
@@ -140,9 +132,7 @@ module.exports = class extends Listener {
 		}
 
 		// delete the kept channels of closed tickets when their time is up (categories' keepClosedFor)
-		const sweep = () => deleteExpiredChannels(client).catch(error => client.log.error(error));
-		sweep();
-		setInterval(sweep, ms('1m'));
+		startJob(client, 'expired channels', () => deleteExpiredChannels(client), ms('1m'), { now: true });
 
 		if (process.env.PUBLIC_BOT === 'true') {
 			client.log.notice('Inactivity warnings and auto-close features are disabled');
@@ -150,9 +140,9 @@ module.exports = class extends Listener {
 		} else {
 			// send inactivity warnings and close stale tickets
 			const staleInterval = ms('15m');
-			setInterval(() => handleStaleTickets(client, staleInterval), staleInterval);
+			startJob(client, 'stale tickets', () => handleStaleTickets(client, staleInterval), staleInterval);
 			// per-category automations (lib/automations.js)
-			setInterval(() => runAutomations(client).catch(error => client.log.error(error)), staleInterval);
+			startJob(client, 'automations', () => runAutomations(client), staleInterval);
 		}
 	}
 };

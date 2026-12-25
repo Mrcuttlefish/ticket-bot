@@ -56,6 +56,9 @@ async function runAutomations(client, now = Date.now()) {
 	})).filter(category => Array.isArray(category.automations) && category.automations.length > 0);
 	if (!categories.length) return result;
 	const rules = new Map(categories.map(category => [category.id, category.automations]));
+	// no rule can be due for a ticket whose last message is newer than the shortest wait
+	const shortest = Math.min(...categories.flatMap(category => category.automations.map(rule => rule.after)));
+	const cutoff = new Date(now - (Number.isFinite(shortest) ? shortest : 0));
 
 	const tickets = await client.prisma.ticket.findMany({
 		select: {
@@ -78,6 +81,13 @@ async function runAutomations(client, now = Date.now()) {
 		},
 		where: {
 			categoryId: { in: [...rules.keys()] },
+			OR: [
+				{ lastMessageAt: { lte: cutoff } },
+				{
+					createdAt: { lte: cutoff },
+					lastMessageAt: null,
+				},
+			],
 			open: true,
 			waitingOn: { not: null },
 		},

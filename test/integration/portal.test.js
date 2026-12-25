@@ -73,16 +73,19 @@ async function setup(seed = {}) {
 
 test('portal: staff see every ticket, members only their own', async () => {
 	const {
-		creator, open, other, staff, url,
+		client, creator, open, other, say, staff, url,
 	} = await setup();
 	await open(creator, 'My order is missing');
-	await open(other, 'Refund please');
+	const refund = await open(other, 'Refund please');
 	await open(creator, 'Another question');
+	await say(refund, other, 'It was broken');
+	await client.tickets.settle();
 
 	let res = await api.as(staff.id)('GET', url);
 	assert.equal(res.status, 200, res.text);
 	assert.equal(res.body.tickets.length, 3);
 	assert.equal(res.body.tickets[0].topic, 'Another question', 'newest first, topics decrypted');
+	assert.deepEqual(res.body.tickets.map(t => t.messageCount), [1, 2, 1], 'the opening message counts too');
 	assert.equal(res.body.users[creator.id].username, 'casey');
 	assert.ok(res.body.tickets[0].category.name);
 
@@ -94,6 +97,9 @@ test('portal: staff see every ticket, members only their own', async () => {
 
 	res = await api.as(staff.id)('GET', `${url}?q=refund`);
 	assert.deepEqual(res.body.tickets.map(t => t.topic), ['Refund please'], 'topic search');
+	assert.equal(res.body.tickets[0].messageCount, 2);
+	assert.equal((await api.as(staff.id)('GET', `${url}/${refund.id}`)).body.messageCount, 2);
+	assert.deepEqual((await api.as(other.id)('GET', `${url}/@me`)).body.map(t => t.messageCount), [2]);
 	res = await api.as(staff.id)('GET', `${url}?q=%232`);
 	assert.deepEqual(res.body.tickets.map(t => t.number), [2], 'number search');
 

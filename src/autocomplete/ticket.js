@@ -31,7 +31,9 @@ module.exports = class TicketCompleter extends Autocompleter {
 		const guildId = interaction.guild.id;
 		// their own list has the tickets they opened anonymously, which staff looking up their tickets must not see
 		const own = userId === interaction.user.id;
-		const cacheKey = [guildId, userId, open, own].join('/');
+		// without a search, only the first 25 are shown, so the other topics don't have to be decrypted
+		const limit = value ? undefined : 25;
+		const cacheKey = [guildId, userId, open, own, limit].join('/');
 
 		let tickets = await this.cache.get(cacheKey);
 
@@ -53,6 +55,7 @@ module.exports = class TicketCompleter extends Autocompleter {
 			tickets = await Promise.all(
 				tickets
 					.filter(ticket => cmd.shouldAllowAccess(interaction, ticket))
+					.slice(0, limit)
 					.map(async ticket => {
 						const getTopic = async () => (await crypto.queue(w => w.decrypt(ticket.topic))).replace(/\n/g, ' ').substring(0, 50);
 						const date = new Date(ticket.createdAt).toLocaleString([locale, 'en-GB'], { dateStyle: 'short' });

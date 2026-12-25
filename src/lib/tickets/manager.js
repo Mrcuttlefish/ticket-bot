@@ -22,12 +22,13 @@ const {
 	createThreadTicket,
 	getThreadParent,
 	isThreadTicket,
-	ticketMembers,
 } = require('./access');
 const { logTicketEvent } = require('../logging');
 const { increment } = require('../metrics');
 const { sendTicketWebhook } = require('./webhook-events');
-const { isStaff } = require('../users');
+const {
+	isStaff, isStaffOnline,
+} = require('../users');
 const { getWorkingStatus } = require('./working-hours');
 const { offerTags } = require('./tag-suggestions');
 const {
@@ -45,9 +46,7 @@ const {
 const { Collection } = require('discord.js');
 
 const { getSUID } = require('../logging');
-const {
-	getAverageTimes, getAverageRating,
-} = require('../stats');
+const { getAverages } = require('../averages');
 const { pools } = require('../threads');
 const { buttonEmoji } = require('../icons');
 const { guildChannel } = require('../logging');
@@ -583,26 +582,11 @@ module.exports = class TicketManager {
 
 		const needsStats = /{+\s?(avgResponseTime|avgResolutionTime|avgRating)\s?}+/i.test(category.openingMessage);
 		const statsCacheKey = `cache/category-stats/${categoryId}`;
-		let stats = await this.client.keyv.get(statsCacheKey);
+		let stats = needsStats && await this.client.keyv.get(statsCacheKey);
 		if (needsStats && !stats) {
-			const closedTickets = await this.client.prisma.ticket.findMany({
-				select: {
-					closedAt: true,
-					createdAt: true,
-					feedback: { select: { rating: true } },
-					firstResponseAt: true,
-				},
-				where: {
-					categoryId: category.id,
-					firstResponseAt: { not: null },
-					open: false,
-				},
-			});
 			const {
-				avgResolutionTime,
-				avgResponseTime,
-			} = await getAverageTimes(closedTickets);
-			const avgRating = await getAverageRating(closedTickets);
+				avgRating, avgResolutionTime, avgResponseTime,
+			} = await getAverages(this.client.prisma, { categoryId: category.id });
 			stats = {
 				avgRating: avgRating.toFixed(1),
 				avgResolutionTime: ms(avgResolutionTime, { long: true }),
@@ -838,7 +822,7 @@ module.exports = class TicketManager {
 
 			// the opening message was sent before the ticket existed, so messageCreate couldn't archive it (upstream #504)
 			if (resolveCategorySettings(category.guild, category).archive) {
-				this.archiver.saveMessage(ticket.id, sent).catch(error => this.client.log.error(error));
+				this.track(this.archiver.saveMessage(ticket.id, sent));
 			}
 			this.$count.categories[categoryId].total++;
 			this.$count.categories[categoryId][creator.id]++;
@@ -929,13 +913,7 @@ module.exports = class TicketManager {
 			}
 
 			if (working && process.env.PUBLIC_BOT !== 'true') {
-				let online = 0;
-				for (const member of await ticketMembers(channel)) {
-					if (member.user.bot) continue;
-					if (!await isStaff(channel.guild, member.id)) continue;
-					if (member.presence && member.presence.status !== 'offline') online++;
-				}
-				if (online === 0) {
+				if (!await isStaffOnline(channel)) {
 					const payload = {
 						embeds: [
 							new ExtendedEmbedBuilder()
@@ -1506,6 +1484,7 @@ module.exports = class TicketManager {
 			} = await this.client.prisma.guild.findUnique({
 				select: {
 					errorColour: true,
+					footer: true,
 					locale: true,
 				},
 				where: { id: interaction.guild.id },
@@ -1702,10 +1681,7 @@ module.exports = class TicketManager {
 		if (!ticket?.open) return; // already closed (e.g. a close request accepted twice)
 		const getMessage = this.client.i18n.getLocale(ticket.guild.locale);
 
-		const { _count: { archivedMessages } } = await this.client.prisma.ticket.findUnique({
-			select: { _count: { select: { archivedMessages: true } } },
-			where: { id: ticket.id },
-		});
+		const archivedMessages = await this.client.prisma.archivedMessage.count({ where: { ticketId: ticket.id } });
 
 		/** @type {import("@prisma/client").Ticket} */
 		const data = {

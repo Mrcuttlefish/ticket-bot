@@ -20,6 +20,17 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 	const closeCommand = client.application.commands.cache.find(c => c.name === 'close');
 	// categories can override the guild's stale and auto-close settings (upstream #536), and tickets with a
 	// close request are handled even if nothing becomes stale in their guild
+	// (a ticket can't be stale if there was a message in the last `staleInterval`, the shortest setting handled here)
+	const cutoff = new Date(Date.now() - staleInterval);
+	const inactive = {
+		OR: [
+			{ lastMessageAt: { lte: cutoff } },
+			{
+				createdAt: { lte: cutoff },
+				lastMessageAt: null,
+			},
+		],
+	};
 	const tickets = await client.prisma.ticket.findMany({
 		include: {
 			category: true,
@@ -28,12 +39,17 @@ module.exports = async function handleStaleTickets(client, staleInterval) {
 		where: {
 			OR: [
 				{ id: { in: [...client.tickets.$stale.keys()] } },
-				{ category: { staleAfter: { gte: staleInterval } } },
 				{
+					...inactive,
+					category: { staleAfter: { gte: staleInterval } },
+				},
+				{
+					...inactive,
 					category: { staleAfter: null },
 					guild: { staleAfter: { gte: staleInterval } },
 				},
 				{
+					...inactive,
 					categoryId: null,
 					guild: { staleAfter: { gte: staleInterval } },
 				},
