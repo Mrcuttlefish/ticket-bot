@@ -153,7 +153,7 @@ model Guild {
   blocklist          String     @default("[]")
   buttons            String     @default("{}") // { [button]: { label, emoji, style } }
   auditLogs          AuditLog[]
-  dashboardRoles     String     @default("[]") // roles that can change settings in the dashboard (not export or import)
+  dashboardRoles     String     @default("[]") // [{ id, permissions }]: roles that can use the dashboard, or just IDs from before permissions (see lib/dashboard-permissions.js)
   categories         Category[]
   claimButton        Boolean    @default(false)
   closeButton        Boolean    @default(false)

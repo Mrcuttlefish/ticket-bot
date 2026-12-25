@@ -13,7 +13,8 @@ module.exports.get = fastify => ({
 
 		return tags;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	// a category's automation rules can send a tag
+	onRequest: [fastify.authenticate, fastify.canManage('tags', 'categories')],
 });
 
 
@@ -46,5 +47,5 @@ module.exports.post = fastify => ({
 
 		return tag;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('tags')],
 });

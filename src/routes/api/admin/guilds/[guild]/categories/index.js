@@ -40,7 +40,7 @@ module.exports.get = fastify => ({
 			where: { id: req.params.guild },
 		});
 
-		// dashboard roles are for settings only, without statistics (see users.js hasDashboardRole)
+		// dashboard roles are for settings only, without statistics (see users.js getDashboardPermissions)
 		if (req.viaDashboardRole) return categories;
 
 		const averages = await getGroupedAverages(client.prisma, 'categoryId', { guildId: req.params.guild });
@@ -58,7 +58,8 @@ module.exports.get = fastify => ({
 			};
 		});
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	// panels are made of categories
+	onRequest: [fastify.authenticate, fastify.canManage('categories', 'panels')],
 });
 
 module.exports.post = fastify => ({
@@ -164,5 +165,5 @@ module.exports.post = fastify => ({
 
 		return category;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });
