@@ -1,5 +1,7 @@
 const { pools } = require('../../../../../../lib/threads');
-const { anonymiseTicketRow } = require('../../../../../../lib/tickets/anonymous');
+const {
+	anonymiseTicketRow, hidesStaff,
+} = require('../../../../../../lib/tickets/anonymous');
 const { export: pool } = pools;
 
 module.exports.get = fastify => ({
@@ -26,7 +28,7 @@ module.exports.get = fastify => ({
 
 		if (!ticket) return res.status(404).send(new Error('Not Found'));
 
-		const anonymous = Boolean(ticket.category?.anonymous);
+		const anonymous = hidesStaff(ticket);
 		delete ticket.category;
 		res.header('Content-Type', 'application/json'); // exportTicket returns stringified JSON
 		const exported = await pool.queue(w => w.exportTicket(ticket));

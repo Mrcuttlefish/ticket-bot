@@ -19,6 +19,19 @@ model ArchivedChannel {
   @@map("archivedChannels")
 }
 
+/// Who really sent each anonymous staff reply, by the ID of the message people can see. Kept even when the archive is off.
+/// Never shown outside the database, logs and owner export.
+model AnonymousReply {
+  createdAt DateTime @default(now())
+  id        String   @id @db.VarChar(19)
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId  String   @db.VarChar(19)
+  userId    String   @db.VarChar(19)
+
+  @@index([ticketId])
+  @@map("anonymous_replies")
+}
+
 model ArchivedMessage {
   realAuthorId String?      @db.VarChar(19) // who wrote an anonymous message (author is a placeholder); never shown outside the database, logs and owner export
   author       ArchivedUser @relation(fields: [ticketId, authorId], references: [ticketId, userId], onDelete: Cascade)
@@ -249,6 +262,8 @@ model Ticket {
   archivedRoles       ArchivedRole[]
   archivedUsers       ArchivedUser[]
   anonymousCreatorId  String?           @db.VarChar(19) // who opened an anonymous ticket (createdBy is the bot); never shown outside the database, logs and owner export
+  anonymousReplies    AnonymousReply[]
+  anonymousStaff      Boolean           @default(false) // staff are anonymous in this ticket, whatever its category's setting is now
   category            Category?         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   categoryId          Int?
   claimedBy           User?             @relation(name: "TicketsClaimedByUser", fields: [claimedById], references: [id])

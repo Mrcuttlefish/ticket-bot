@@ -6,6 +6,9 @@ const {
 	creatorMention, linkIntro, memberButtons, memberPingRoles, notifyMember, ownedBy, ownerId, placeholderMember, sendIntro,
 } = require('./anonymous-member');
 const {
+	actorMention, actorTag, hidesStaff, isHiddenStaff,
+} = require('./anonymous');
+const {
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
@@ -709,13 +712,18 @@ module.exports = class TicketManager {
 			}
 		} else if (referencesTicketId) {
 			// TODO: add portal url
-			const ticket = await this.client.prisma.ticket.findUnique({ where: { id: String(referencesTicketId) } });
-			// only reference tickets from this guild that the user created (or can see as staff),
-			// otherwise any user could leak the topic of any ticket into a new one
+			const ticket = await this.client.prisma.ticket.findUnique({
+				include: { category: true },
+				where: { id: String(referencesTicketId) },
+			});
+			// only reference tickets from this guild that the user created (or can see as staff for its category),
+			// otherwise any user could leak the topic of any ticket into a new one. A ticket they opened anonymously
+			// can't be referenced from one with their name on it.
 			if (
 				!ticket ||
 				ticket.guildId !== category.guild.id ||
-				(ticket.createdById !== interaction.user.id && !(await isStaff(guild, interaction.user.id)))
+				ticket.anonymousCreatorId === interaction.user.id ||
+				(ticket.createdById !== interaction.user.id && !this.isCategoryStaff(creator, ticket.category))
 			) {
 				referencesTicketId = null;
 			} else {
@@ -776,6 +784,7 @@ module.exports = class TicketManager {
 		}
 		const data = {
 			anonymousCreatorId: anonymous ? interaction.user.id : null,
+			anonymousStaff: Boolean(category.anonymous),
 			category: { connect: { id: categoryId } },
 			createdBy: {
 				connectOrCreate: {
@@ -1029,7 +1038,7 @@ module.exports = class TicketManager {
 			: await guild.members.fetch(ticket.createdById).catch(() => null);
 		return formatChannelName(template, {
 			// a claimer's name in the channel name would reveal who is answering an anonymous ticket
-			claimer: claimer && (ticket.category?.anonymous ? 'staff' : claimer.username),
+			claimer: claimer && (hidesStaff(ticket) ? 'staff' : claimer.username),
 			displayName: creator?.displayName ?? 'unknown',
 			number: ticket.number,
 			username: creator?.user.username ?? 'unknown',
@@ -1077,7 +1086,7 @@ module.exports = class TicketManager {
 				embeds: [
 					new ExtendedEmbedBuilder()
 						.setColor(ticket.guild.errorColour)
-						.setDescription(getMessage('ticket.already_claimed', { user: ticket.category.anonymous && previous !== interaction.user.id ? getMessage('ticket.anonymous.staff') : `<@${previous}>` })),
+						.setDescription(getMessage('ticket.already_claimed', { user: hidesStaff(ticket) && previous !== interaction.user.id ? getMessage('ticket.anonymous.staff') : `<@${previous}>` })),
 				],
 				flags: MessageFlags.Ephemeral,
 			});
@@ -1085,7 +1094,7 @@ module.exports = class TicketManager {
 
 		await interaction.deferReply();
 
-		const reason = `Ticket claimed by ${interaction.user.tag}`;
+		const reason = `Ticket claimed by ${actorTag(ticket, interaction.user)}`;
 		// thread tickets have no permissions of their own: the claimer is added to the thread, and the rest of the
 		// staff can't be hidden from it
 		const thread = isThreadTicket(interaction.channel);
@@ -1128,7 +1137,7 @@ module.exports = class TicketManager {
 			embeds: [
 				new ExtendedEmbedBuilder()
 					.setColor(ticket.guild.primaryColour)
-					.setDescription(getMessage('ticket.claimed', { user: ticket.category?.anonymous ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
+					.setDescription(getMessage('ticket.claimed', { user: hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
 			],
 		});
 
@@ -1225,7 +1234,7 @@ module.exports = class TicketManager {
 				embeds: [
 					new ExtendedEmbedBuilder()
 						.setColor(ticket.guild.errorColour)
-						.setDescription(getMessage('ticket.release_locked', { user: ticket.category.anonymous ? getMessage('ticket.anonymous.staff') : `<@${claimer}>` })),
+						.setDescription(getMessage('ticket.release_locked', { user: hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : `<@${claimer}>` })),
 				],
 				flags: MessageFlags.Ephemeral,
 			});
@@ -1233,7 +1242,7 @@ module.exports = class TicketManager {
 
 		await interaction.deferReply();
 
-		const reason = `Ticket released by ${interaction.user.tag}`;
+		const reason = `Ticket released by ${actorTag(ticket, interaction.user)}`;
 		// in thread tickets the claimer stays in the thread (like other staff), and there's nothing to unhide
 		const thread = isThreadTicket(interaction.channel);
 		await Promise.all([
@@ -1264,7 +1273,7 @@ module.exports = class TicketManager {
 			embeds: [
 				new ExtendedEmbedBuilder()
 					.setColor(ticket.guild.primaryColour)
-					.setDescription(getMessage('ticket.released', { user: ticket.category?.anonymous ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
+					.setDescription(getMessage('ticket.released', { user: hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
 			],
 		});
 
@@ -1322,6 +1331,7 @@ module.exports = class TicketManager {
 
 		await this.client.prisma.ticket.update({
 			data: {
+				anonymousStaff: hidesStaff(ticket), // the category may have become anonymous while it was closed
 				channelDeleteAt: null,
 				closedAt: null,
 				closedBy: ticket.closedById ? { disconnect: true } : undefined,
@@ -1335,7 +1345,7 @@ module.exports = class TicketManager {
 		this.$count.categories[ticket.categoryId] = {}; // recount the open tickets
 
 		// in anonymous tickets the creator is the bot, whose access never changes
-		await unlockChannel(interaction.channel, ticket.createdById, `Ticket reopened by ${interaction.user.tag}`);
+		await unlockChannel(interaction.channel, ticket.createdById, `Ticket reopened by ${actorTag(ticket, interaction.user)}`);
 		await notifyMember(this.client, ticket, {
 			components: [memberButtons(getMessage, ticket.id, ['close'])],
 			embeds: [
@@ -1352,7 +1362,7 @@ module.exports = class TicketManager {
 			embeds: [
 				new ExtendedEmbedBuilder()
 					.setColor(ticket.guild.successColour)
-					.setDescription(getMessage('ticket.reopened', { user: ticket.category?.anonymous ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
+					.setDescription(getMessage('ticket.reopened', { user: hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : interaction.user.toString() })),
 			],
 		});
 
@@ -1386,7 +1396,7 @@ module.exports = class TicketManager {
 			const template = claimer && ticket.category.claimedChannelName ? ticket.category.claimedChannelName : ticket.category.channelName;
 			const name = await this.ticketChannelName(template, ticket, interaction.guild, claimer);
 			if (name && name !== interaction.channel.name) {
-				await interaction.channel.setName(name, `Ticket reopened by ${interaction.user.tag}`)
+				await interaction.channel.setName(name, `Ticket reopened by ${actorTag(ticket, interaction.user)}`)
 					.catch(error => this.client.log.warn(`Failed to rename reopened ticket ${ticket.id}`, error));
 			}
 		}
@@ -1431,7 +1441,7 @@ module.exports = class TicketManager {
 			userId: interaction.user.id,
 		}).catch(error => this.client.log.error(error));
 		await new Promise(resolve => setTimeout(resolve, this.closeDelay));
-		if (interaction.channel.deletable) await interaction.channel.delete(`Closed ticket deleted by ${interaction.user.tag}`);
+		if (interaction.channel.deletable) await interaction.channel.delete(`Closed ticket deleted by ${actorTag(ticket, interaction.user)}`);
 	}
 
 	buildFeedbackModal(locale, id) {
@@ -1573,7 +1583,7 @@ module.exports = class TicketManager {
 			expect: staff ? 'user' : 'staff',
 		};
 		// in anonymous tickets, staff are named "Staff"
-		const hideStaff = staff && ticket.category?.anonymous;
+		const hideStaff = staff && hidesStaff(ticket);
 		const embed = new ExtendedEmbedBuilder(/* {
 			iconURL: interaction.guild.iconURL(),
 			text: ticket.guild.footer,
@@ -1736,21 +1746,19 @@ module.exports = class TicketManager {
 		const categorySettings = resolveCategorySettings(ticket.guild, ticket.category);
 		const closerMember = closedBy ? guild?.members.cache.get(closedBy) : null;
 		// the parentheses matter: without them the audit log reason was always ": <reason>" (or ": null")
-		const auditReason = 'Ticket closed' + (closerMember ? ` by ${closerMember.displayName}` : '') + (reason ? `: ${reason}` : '');
+		const auditReason = 'Ticket closed' + (closerMember ? ` by ${isHiddenStaff(ticket, closedBy) ? 'staff' : closerMember.displayName}` : '') + (reason ? `: ${reason}` : '');
 		// in anonymous tickets the creator (and the transcript channel) isn't told which staff member closed it
 		const closerName = !ticket.closedById
 			? this.client.user.toString()
 			: ticket.closedById === ticket.createdById
 				? creatorMention(ticket, getMessage)
-				: ticket.category?.anonymous
-					? getMessage('ticket.anonymous.staff')
-					: `<@${ticket.closedById}>`;
+				: actorMention(ticket, ticket.closedById, getMessage);
 
 		// the custom closed message (Ticket Tool parity, P2), with the closer's name hidden in anonymous tickets
 		let closedMessage = null;
 		if (ticket.category?.closedMessage) {
 			const claimer = ticket.claimedById
-				? ticket.category.anonymous ? getMessage('ticket.anonymous.staff') : `<@${ticket.claimedById}>`
+				? hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : `<@${ticket.claimedById}>`
 				: null;
 			closedMessage = formatLifecycleMessage(ticket.category.closedMessage, {
 				category: ticket.category,

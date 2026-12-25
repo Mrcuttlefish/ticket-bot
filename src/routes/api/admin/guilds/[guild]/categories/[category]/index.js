@@ -1,5 +1,8 @@
 const { logAdminEvent } = require('../../../../../../../lib/logging');
 const { sanitizeCategory } = require('../../../../../../../lib/validation');
+const {
+	findCached, forgetCategories,
+} = require('../../../../../../../lib/guild-cache');
 const { checkCategoryRefs } = require('../../../../../../../lib/category-refs');
 const { checkCreatorRoles } = require('../../../../../../../lib/tickets/lifecycle');
 const {
@@ -26,7 +29,9 @@ module.exports.delete = fastify => ({
 				statusCode: 403,
 			});
 		}
+		const cached = await findCached(client, { id: categoryId });
 		const category = await client.prisma.category.delete({ where: { id: categoryId } });
+		await forgetCategories(client, cached);
 
 		const staffRoles = await updateStaffRoles(guild);
 
@@ -238,6 +243,23 @@ module.exports.patch = fastify => ({
 			select,
 			where: { id: categoryId },
 		});
+
+		// staff stay anonymous in the tickets that are open now, even if the setting is turned off again
+		if (category.anonymous && !original.anonymous) {
+			await client.prisma.ticket.updateMany({
+				data: { anonymousStaff: true },
+				where: {
+					categoryId,
+					open: true,
+				},
+			});
+			// logs and close requests use cached tickets
+			const { ticketIds } = await findCached(client, { id: categoryId });
+			await forgetCategories(client, {
+				categoryIds: [],
+				ticketIds,
+			});
+		}
 
 		// update caches
 		await client.tickets.getCategory(categoryId, true);

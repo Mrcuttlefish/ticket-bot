@@ -1,6 +1,7 @@
 const { Button } = require('@eartharoid/dbf');
 const ExtendedEmbedBuilder = require('../lib/embed');
 const { isStaff } = require('../lib/users');
+const { actorMention } = require('../lib/tickets/anonymous');
 const { notifyMember } = require('../lib/tickets/anonymous-member');
 const { MessageFlags } = require('discord.js');
 
@@ -71,12 +72,13 @@ module.exports = class CloseButton extends Button {
 									text: ticket.guild.footer,
 								})
 									.setColor(ticket.guild.errorColour)
-									.setDescription(getMessage('ticket.close.rejected', { user: interaction.user.toString() }))
+									.setDescription(getMessage('ticket.close.rejected', { user: actorMention(ticket, interaction.user.id, getMessage) }))
 									.setFooter({ text: null }),
 							],
 						});
 
 					} finally { // this should run regardless of whatever happens above
+						client.log.info.tickets(`${interaction.user.tag} rejected a request to close ticket ${ticket.id}`);
 						client.tickets.$stale.delete(ticket.id);
 						// rejecting a close request counts as activity, so the stale check doesn't immediately close it
 						await client.prisma.ticket.update({

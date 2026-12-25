@@ -1,5 +1,7 @@
 const { sendWebhook } = require('../webhooks');
-const { anonymiseTicketRow } = require('./anonymous');
+const {
+	anonymiseTicketRow, hidesStaff,
+} = require('./anonymous');
 // the worker pool is required lazily so this module can be loaded (e.g. in tests) without starting threads
 const decrypt = value => (value ? require('../threads').pools.crypto.queue(w => w.decrypt(value)) : null);
 
@@ -39,7 +41,7 @@ function buildPayload(event, ticket) {
 			closedById: anonymiseTicketRow({
 				closedById: ticket.closedById,
 				createdById: ticket.createdById,
-			}, Boolean(ticket.category?.anonymous)).closedById,
+			}, hidesStaff(ticket)).closedById,
 			closedReason: ticket.closedReason,
 		});
 	}

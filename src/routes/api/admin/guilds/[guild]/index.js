@@ -1,4 +1,8 @@
 const { findOrCreateGuild } = require('../../../../../lib/guild-settings');
+const {
+	findCached, forgetGuildData,
+} = require('../../../../../lib/guild-cache');
+const { updateStaffRoles } = require('../../../../../lib/users');
 /* eslint-disable no-underscore-dangle */
 const { logAdminEvent } = require('../../../../../lib/logging.js');
 const { iconURL } = require('../../../../../lib/misc');
@@ -11,11 +15,14 @@ module.exports.delete = fastify => ({
 		/** @type {import('client')} */
 		const client = req.routeOptions.config.client;
 		const id = req.params.guild;
-		client.keyv.delete(`cache/stats/guild:${id}`);
+		const cached = await findCached(client, { guildId: id });
 		await client.prisma.$transaction([
 			client.prisma.guild.delete({ where: { id } }),
 			client.prisma.guild.create({ data: { id } }),
 		]);
+		// the old staff roles must stop working straight away
+		await updateStaffRoles(client.guilds.cache.get(id));
+		await forgetGuildData(client, id, cached);
 		logAdminEvent(client, {
 			action: 'delete',
 			guildId: id,

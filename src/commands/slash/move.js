@@ -4,6 +4,9 @@ const {
 } = require('discord.js');
 const { isThreadTicket } = require('../../lib/tickets/access');
 const {
+	actorTag, hidesStaff,
+} = require('../../lib/tickets/anonymous');
+const {
 	ownerId, placeholderMember,
 } = require('../../lib/tickets/anonymous-member');
 const ExtendedEmbedBuilder = require('../../lib/embed');
@@ -153,9 +156,15 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 		} else {
 			// don't reassign `ticket`, the previous value is used below
 			await client.prisma.ticket.update({
-				data: { category: { connect: { id: newCategory.id } } },
+				data: {
+					// staff stay anonymous in the ticket, whichever of the two categories is anonymous
+					anonymousStaff: Boolean(newCategory.anonymous) || hidesStaff(ticket),
+					category: { connect: { id: newCategory.id } },
+				},
 				where: { id: ticket.id },
 			});
+
+			client.log.info.tickets(`${interaction.user.tag} moved ticket ${ticket.id} from category ${ticket.categoryId} to ${newCategory.id}`);
 
 			// alias
 			const $counters = client.tickets.$count.categories;
@@ -236,7 +245,7 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 								id,
 							})),
 					],
-					reason: `Moved by ${interaction.user.tag}`,
+					reason: `Moved by ${newCategory.anonymous ? 'staff' : actorTag(ticket, interaction.user)}`,
 				});
 			}
 
@@ -253,7 +262,7 @@ module.exports = class MoveSlashCommand extends SlashCommand {
 						.setColor(ticket.guild.primaryColour)
 						.setDescription(getMessage(reason ? 'commands.slash.move.moved_reason' : 'commands.slash.move.moved', {
 							// anonymous tickets don't say which staff member moved them
-							by: newCategory.anonymous || ticket.category.anonymous ? getMessage('ticket.anonymous.staff') : interaction.user.toString(),
+							by: newCategory.anonymous || hidesStaff(ticket) ? getMessage('ticket.anonymous.staff') : interaction.user.toString(),
 							from: ticket.category.name,
 							reason,
 							to: newCategory.name,

@@ -33,7 +33,8 @@ module.exports = class TicketCompleter extends Autocompleter {
 		const own = userId === interaction.user.id;
 		// without a search, only the first 25 are shown, so the other topics don't have to be decrypted
 		const limit = value ? undefined : 25;
-		const cacheKey = [guildId, userId, open, own, limit].join('/');
+		// which of the tickets they can see depends on who is looking
+		const cacheKey = [guildId, interaction.user.id, userId, open, limit].join('/');
 
 		let tickets = await this.cache.get(cacheKey);
 

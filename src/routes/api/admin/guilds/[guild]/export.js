@@ -118,6 +118,7 @@ module.exports.get = fastify => ({
 				const take = 50;
 				const findOptions = {
 					include: {
+						anonymousReplies: true,
 						archivedChannels: true,
 						archivedMessages: true,
 						archivedRoles: true,

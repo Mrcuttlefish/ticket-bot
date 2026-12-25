@@ -150,6 +150,8 @@ module.exports.post = fastify => ({
 		// the channel must be in this server (a ticket's ID is its channel's ID)
 		if (!channel || channel.guildId !== guild.id) return error(res, 503, 'The ticket\'s channel can\'t be found.');
 		const member = await guild.members.fetch(req.user.id);
+		// like in Discord, a member who is timed out can't write
+		if (member.isCommunicationDisabled?.()) return error(res, 403, 'You can\'t send messages in this server at the moment.');
 		const settings = await client.prisma.guild.findUnique({
 			select: {
 				archive: true,

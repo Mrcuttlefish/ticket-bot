@@ -210,6 +210,7 @@ module.exports = class extends Listener {
 			// must never collect this channel's messages
 			if (ticket && (!ticket.open || ticket.guildId !== message.guild.id)) ticket = null;
 
+			let relayed = false;
 			if (ticket) {
 				const staff = !message.author.bot && await isStaff(message.guild, message.author.id);
 				const relay = shouldRelay({
@@ -217,6 +218,7 @@ module.exports = class extends Listener {
 					staff,
 					ticket,
 				});
+				relayed = relay;
 
 				// archive messages (categories can override the archive setting, upstream #536)
 				// messages the bot posts for someone (anonymous staff and members, and portal replies) are archived where they're
@@ -320,9 +322,10 @@ module.exports = class extends Listener {
 				}
 			}
 
-			// auto-tag
+			// auto-tag (not for messages that are posted again as "Staff": the reply would mention who wrote it)
 			if (
 				!message.author.bot &&
+				!relayed &&
 				(
 					(settings.autoTag === 'all') ||
 					(settings.autoTag === 'ticket' && ticket) ||

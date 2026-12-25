@@ -7,6 +7,7 @@ const { fillTagPlaceholders } = require('../../lib/tags');
 const {
 	creatorMention, notifyMember, placeholderMember,
 } = require('../../lib/tickets/anonymous-member');
+const { isHiddenStaff } = require('../../lib/tickets/anonymous');
 const { pools } = require('../../lib/threads');
 
 const { crypto } = pools;
@@ -76,6 +77,8 @@ module.exports = class TagSlashCommand extends SlashCommand {
 		const ticket = await client.prisma.ticket.findUnique({
 			select: {
 				anonymousCreatorId: true,
+				anonymousStaff: true,
+				category: { select: { anonymous: true } },
 				createdById: true,
 				guildId: true,
 				id: true,
@@ -91,16 +94,24 @@ module.exports = class TagSlashCommand extends SlashCommand {
 		// anonymous members can't be mentioned; "for" the bot is for them
 		const forMember = Boolean(ticket?.anonymousCreatorId) && user?.id === client.user.id;
 		const target = forMember ? placeholderMember(getMessage) : user;
+		// staff who are anonymous in the ticket aren't named by the tag either
+		const staffName = getMessage('ticket.anonymous.staff');
+		const author = ticket && isHiddenStaff(ticket, interaction.user.id)
+			? {
+				displayName: staffName,
+				mention: staffName,
+			}
+			: interaction.user;
 
 		const embeds = [
 			new ExtendedEmbedBuilder()
 				.setColor(tag.guild.primaryColour)
 				.setDescription(fillTagPlaceholders(tag.content, {
-					author: interaction.user,
+					author,
 					channel: interaction.channel,
 					guild: interaction.guild,
 					ticket,
-					user: target ?? interaction.user,
+					user: target ?? author,
 				})),
 		];
 		await interaction.editReply({

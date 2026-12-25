@@ -6,6 +6,9 @@ const {
 const {
 	grantAccess, isThreadTicket,
 } = require('../../lib/tickets/access');
+const {
+	actorMention, actorTag,
+} = require('../../lib/tickets/anonymous');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { isStaff } = require('../../lib/users');
 const {
@@ -140,8 +143,10 @@ module.exports = class TransferSlashCommand extends SlashCommand {
 					) ?? '',
 				}),
 			}),
-			grantAccess(interaction.channel, member, `${interaction.user.tag} transferred the ticket to ${member.user.tag}`),
+			grantAccess(interaction.channel, member, `${actorTag(ticket, interaction.user)} transferred the ticket to ${member.user.tag}`),
 		]);
+
+		client.log.info.tickets(`${interaction.user.tag} transferred ticket ${ticket.id} from ${from} to ${member.id}`);
 
 		const $category = client.tickets.$count.categories[ticket.categoryId];
 		$category[from]--;
@@ -155,7 +160,7 @@ module.exports = class TransferSlashCommand extends SlashCommand {
 					.setDescription(client.i18n.getMessage(ticket.guild.locale, `commands.slash.transfer.transferred${interaction.member.id !== from ? '_from' : ''}`, {
 						from: `<@${from}>`,
 						to: member.toString(),
-						user: interaction.user.toString(),
+						user: actorMention(ticket, interaction.user.id, client.i18n.getLocale(ticket.guild.locale)),
 					})),
 
 			],

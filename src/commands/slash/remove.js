@@ -3,6 +3,9 @@ const {
 	ApplicationCommandOptionType, MessageFlags,
 } = require('discord.js');
 const { revokeAccess } = require('../../lib/tickets/access');
+const {
+	actorMention, actorTag,
+} = require('../../lib/tickets/anonymous');
 const ExtendedEmbedBuilder = require('../../lib/embed');
 const { logTicketEvent } = require('../../lib/logging');
 
@@ -107,14 +110,14 @@ module.exports = class RemoveSlashCommand extends SlashCommand {
 			});
 		}
 
-		await revokeAccess(ticketChannel, member, `${interaction.user.tag} removed ${member.user.tag} from the ticket`);
+		await revokeAccess(ticketChannel, member, `${actorTag(ticket, interaction.user)} removed ${member.user.tag} from the ticket`);
 
 		await ticketChannel.send({
 			embeds: [
 				new ExtendedEmbedBuilder()
 					.setColor(ticket.guild.primaryColour)
 					.setDescription(getMessage('commands.slash.remove.removed', {
-						by: interaction.member.toString(),
+						by: actorMention(ticket, interaction.user.id, getMessage),
 						removed: member.toString(),
 					})),
 			],

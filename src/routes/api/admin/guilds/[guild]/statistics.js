@@ -28,6 +28,7 @@ module.exports.get = fastify => ({
 			}),
 			client.prisma.ticket.findMany({
 				select: {
+					anonymousStaff: true,
 					categoryId: true,
 					claimedById: true,
 					closedAt: true,
