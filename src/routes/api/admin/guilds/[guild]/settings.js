@@ -1,5 +1,10 @@
 const { logAdminEvent } = require('../../../../../lib/logging.js');
-const { changedDestinations } = require('../../../../../lib/dashboard-roles');
+const {
+	DESTINATIONS, changedDestinations,
+} = require('../../../../../lib/dashboard-roles');
+const {
+	canBeDashboardRole, describeDashboardRoles, readDashboardRoles, sameDashboardRoles,
+} = require('../../../../../lib/dashboard-permissions');
 const {
 	ChannelType,
 	Colors,
@@ -14,6 +19,19 @@ const {
 	prepareWebhookSecret,
 } = require('../../../../../lib/webhook-secret');
 
+/**
+ * Settings as they're sent to the dashboard: the webhook secret masked and the dashboard roles in the current format
+ */
+const present = (settings, guild) => ({
+	...maskWebhookSecret(settings),
+	dashboardRoles: readDashboardRoles(settings.dashboardRoles, canBeDashboardRole(guild)),
+});
+
+/** Settings for the log channel and change history, with readable dashboard roles */
+const forLog = (settings, guild) => settings && ({
+	...maskWebhookSecret(settings),
+	dashboardRoles: describeDashboardRoles(readDashboardRoles(settings.dashboardRoles), guild),
+});
 
 module.exports.get = fastify => ({
 	handler: async req => {
@@ -23,9 +41,14 @@ module.exports.get = fastify => ({
 		const settings = await client.prisma.guild.findUnique({ where: { id } }) ??
 			await client.prisma.guild.create({ data: { id } });
 
-		return maskWebhookSecret(settings);
+		const visible = present(settings, client.guilds.cache.get(id));
+		// the category and panel pages show some of these settings, but not where tickets go or who has access
+		if (!req.dashboardPermissions.includes('general')) {
+			for (const field of [...DESTINATIONS, 'dashboardRoles']) delete visible[field];
+		}
+		return visible;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('general', 'categories', 'panels')],
 });
 
 module.exports.patch = fastify => ({
@@ -76,17 +99,18 @@ module.exports.patch = fastify => ({
 		}
 
 		if (data.dashboardRoles !== undefined) {
-			const before = [...(original?.dashboardRoles ?? [])].sort().join();
-			const after = [...data.dashboardRoles].sort().join();
+			const hasRole = canBeDashboardRole(guild);
+			// roles that were deleted from the server don't count as a change
+			const before = readDashboardRoles(original?.dashboardRoles, hasRole);
+			data.dashboardRoles = readDashboardRoles(data.dashboardRoles, hasRole);
 			// only members with Manage Server can choose who else gets into the dashboard
-			if (before !== after && req.viaDashboardRole) {
+			if (req.viaDashboardRole && !sameDashboardRoles(before, data.dashboardRoles)) {
 				return res.code(403).send({
 					error: 'Forbidden',
 					message: 'You need the Manage Server permission to change the dashboard roles.',
 					statusCode: 403,
 				});
 			}
-			data.dashboardRoles = data.dashboardRoles.filter(roleId => roleId !== id && guild.roles.cache.has(roleId));
 		}
 		const settings = await client.prisma.guild.update({
 			data: data,
@@ -103,8 +127,8 @@ module.exports.patch = fastify => ({
 		logAdminEvent(client, {
 			action: 'update',
 			diff: {
-				original: maskWebhookSecret(original),
-				updated: maskWebhookSecret(settings),
+				original: forLog(original, guild),
+				updated: forLog(settings, guild),
 			},
 			guildId: id,
 			target: {
@@ -114,7 +138,7 @@ module.exports.patch = fastify => ({
 			},
 			userId: req.user.id,
 		});
-		return maskWebhookSecret(settings);
+		return present(settings, guild);
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('general')],
 });

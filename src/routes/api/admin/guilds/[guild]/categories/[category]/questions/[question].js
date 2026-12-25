@@ -28,5 +28,5 @@ module.exports.delete = fastify => ({
 
 		return question;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });

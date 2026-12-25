@@ -61,7 +61,7 @@ module.exports.get = fastify => ({
 				const avgRating = await getAverageRating(category.tickets);
 				category = {
 					...category,
-					// dashboard roles are for settings only, without statistics (see users.js hasDashboardRole)
+					// dashboard roles are for settings only, without statistics (see users.js getDashboardPermissions)
 					stats: req.viaDashboardRole
 						? undefined
 						: {
@@ -77,7 +77,8 @@ module.exports.get = fastify => ({
 
 		return categories;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	// panels are made of categories
+	onRequest: [fastify.authenticate, fastify.canManage('categories', 'panels')],
 });
 
 module.exports.post = fastify => ({
@@ -183,5 +184,5 @@ module.exports.post = fastify => ({
 
 		return category;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });

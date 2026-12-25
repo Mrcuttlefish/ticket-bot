@@ -12,6 +12,9 @@ const {
 	sanitizeCategory,
 	schemas,
 } = require('../../../../../lib/validation');
+const {
+	canBeDashboardRole, readDashboardRoles,
+} = require('../../../../../lib/dashboard-permissions');
 const { checkCategoryRefs } = require('../../../../../lib/category-refs');
 const {
 	updateCommandPermissions, updateStaffRoles,
@@ -92,7 +95,7 @@ async function readImport({
 	delete settings.webhookSecret; // never exported; it must be set again
 	// a backup from another server can't let its roles into this server's dashboard
 	if (settings.dashboardRoles) {
-		settings.dashboardRoles = settings.dashboardRoles.filter(roleId => roleId !== id && guild.roles.cache.has(roleId));
+		settings.dashboardRoles = readDashboardRoles(settings.dashboardRoles, canBeDashboardRole(guild));
 	}
 	// the bot only posts in this server's channels
 	for (const field of ['logChannel', 'transcriptChannel']) {

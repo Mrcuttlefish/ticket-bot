@@ -47,7 +47,7 @@ module.exports.delete = fastify => ({
 
 		return category;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });
 
 module.exports.get = fastify => ({
@@ -82,7 +82,7 @@ module.exports.get = fastify => ({
 
 		return category;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });
 
 module.exports.patch = fastify => ({
@@ -264,5 +264,5 @@ module.exports.patch = fastify => ({
 
 		return category;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage('categories')],
 });

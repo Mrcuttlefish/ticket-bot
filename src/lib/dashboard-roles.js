@@ -1,6 +1,6 @@
 /**
  * What dashboard roles can't change. Members with one of a server's dashboard roles can use the settings dashboard
- * without Manage Server, but nothing that would let them read tickets (see users.js hasDashboardRole and the routes
+ * without Manage Server, but nothing that would let them read tickets (see users.js getDashboardPermissions and the routes
  * that check `req.viaDashboardRole`).
  */
 

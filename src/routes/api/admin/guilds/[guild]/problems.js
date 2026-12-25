@@ -1,4 +1,5 @@
 const { PermissionsBitField } = require('discord.js');
+const { PERMISSIONS } = require('../../../../../lib/dashboard-permissions');
 
 module.exports.get = fastify => ({
 	handler: async req => {
@@ -34,5 +35,5 @@ module.exports.get = fastify => ({
 
 		return problems;
 	},
-	onRequest: [fastify.authenticate, fastify.isAdmin],
+	onRequest: [fastify.authenticate, fastify.canManage(...PERMISSIONS)],
 });
