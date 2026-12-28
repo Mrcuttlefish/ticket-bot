@@ -20,6 +20,13 @@ const BAR_LENGTH = 10;
  */
 const showResults = poll => Boolean(poll.closedAt) || poll.results === 'LIVE';
 
+/**
+ * What an anonymous poll says about privacy: the server's own text, or the normal one.
+ * @param {'message' | 'vote'} place on the poll itself, or in the reply to someone who voted
+ */
+const anonymousNotice = (settings, getMessage, place) =>
+	settings.anonymousPollNotice || getMessage(`poll.${place}.anonymous`);
+
 const toTimestamp = date => Math.floor(new Date(date).getTime() / 1000);
 
 /**
@@ -53,9 +60,12 @@ function buildPollMessage({
 		if (!visible) info.push(getMessage('poll.message.results_hidden'));
 	}
 	info.push(getMessage('poll.message.voters', tally.voters, { count: tally.voters }));
-	info.push(poll.anonymous
-		? getMessage('poll.message.anonymous')
-		: getMessage('poll.message.named', { user: `<@${poll.createdById}>` }));
+	if (poll.anonymous) {
+		// a server's own text can have several lines, and each one needs the small text prefix
+		info.push(...anonymousNotice(settings, getMessage, 'message').split('\n').filter(line => line.trim()));
+	} else {
+		info.push(getMessage('poll.message.named', { user: `<@${poll.createdById}>` }));
+	}
 
 	const buttons = [];
 	if (!poll.closedAt) {
@@ -103,6 +113,7 @@ function buildPollMessage({
 }
 
 module.exports = {
+	anonymousNotice,
 	buildPollMessage,
 	showResults,
 };

@@ -414,6 +414,35 @@ test('the dashboard can create, list and close polls, but not for staff without 
 	assert.ok(guild);
 });
 
+test('a server can use its own notice on anonymous polls', async () => {
+	const context = await server();
+	const {
+		asAdmin, channel, client, guild,
+	} = context;
+	const settings = `/api/admin/guilds/${guild.id}/settings`;
+	const anonymous = await createPoll(context, { anonymous: true });
+	const named = await createPoll(context);
+	const shown = poll => embedText(messageOf(channel, poll));
+	const notice = shown(anonymous).split('\n').find(line => line.includes('private record'));
+	assert.ok(notice, 'the normal text');
+
+	const { status } = await asAdmin('PATCH', settings, { anonymousPollNotice: ' 🤫 Votes are secret.\n\nQuestions? Ask an admin. ' });
+	assert.equal(status, 200);
+	await client.tickets.settle();
+	assert.match(shown(anonymous), /-# 🤫 Votes are secret\.\n-# Questions\? Ask an admin\./, 'open polls are updated, every line is small');
+	assert.doesNotMatch(shown(anonymous), /private record/);
+	assert.doesNotMatch(shown(named), /secret/, 'only on anonymous polls');
+	const vote = await press(client, makeMember(guild), anonymous, 0);
+	assert.match(vote, /Votes are secret/);
+	assert.doesNotMatch(await press(client, makeMember(guild), named, 0), /secret/);
+
+	assert.equal((await asAdmin('PATCH', settings, { anonymousPollNotice: 'x'.repeat(501) })).status, 400);
+	await asAdmin('PATCH', settings, { anonymousPollNotice: '' });
+	await client.tickets.settle();
+	assert.ok(shown(anonymous).includes(notice), 'empty brings the normal text back');
+	assert.equal(await client.prisma.pollVote.count({ where: { pollId: anonymous.id } }), 1, 'who voted is still kept');
+});
+
 test('the log channel can leave polls out', async () => {
 	const context = await server({ settings: { logExclude: ['poll'] } });
 	await createPoll(context);

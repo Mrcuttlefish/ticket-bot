@@ -162,6 +162,7 @@ module.exports = class PollManager {
 		const { client } = this;
 		const settings = await client.prisma.guild.findUnique({
 			select: {
+				anonymousPollNotice: true,
 				footer: true,
 				locale: true,
 				primaryColour: true,
@@ -362,6 +363,20 @@ module.exports = class PollManager {
 				client.log.error(error);
 			}
 		}
+	}
+
+	/** Update the open anonymous polls of a server, after it changed the notice on them. */
+	async renderAnonymous(guildId) {
+		const polls = await this.client.prisma.poll.findMany({
+			select: { id: true },
+			where: {
+				anonymous: true,
+				closedAt: null,
+				deletedAt: null,
+				guildId,
+			},
+		});
+		for (const { id } of polls) await this.render(id);
 	}
 
 	/** Close the polls whose time is up. */

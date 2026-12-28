@@ -160,43 +160,45 @@ model Feedback {
 }
 
 model Guild {
-  archive            Boolean    @default(true)
-  autoClose          Int        @default(43200) // seconds
-  autoTag            Json       @default("[]")
-  blocklist          Json       @default("[]")
-  buttons            Json       @default("{}") // { [button]: { label, emoji, style } }
-  auditLogs          AuditLog[]
-  dashboardRoles     Json       @default("[]") // [{ id, permissions }]: roles that can use the dashboard, or just IDs from before permissions (see lib/dashboard-permissions.js)
-  categories         Category[]
-  claimButton        Boolean    @default(false)
-  closeButton        Boolean    @default(false)
-  closeRequests      Boolean    @default(true)
-  componentsV2       Boolean    @default(false) // send opening messages and panels with Discord's layout components (upstream #655)
-  createdAt          DateTime   @default(now())
-  errorColour        String     @default("Red")
-  feedback           Feedback[]
-  footer             String?    @default("Discord Tickets by eartharoid")
-  ghostPing          Boolean    @default(false)
-  holidays           Json       @default("[]") // ["YYYY-MM-DD", ...] in the working hours timezone
-  id                 String     @id @db.VarChar(19)
-  locale             String     @default("en-GB")
-  logChannel         String?    @db.VarChar(19)
-  logExclude         Json       @default("[]") // events not sent to the log channel
-  moveRelease        Boolean    @default(false) // /move releases claimed tickets
-  moveResend         Boolean    @default(false) // /move sends the new category's opening message
-  polls              Poll[]
-  primaryColour      String     @default("#009999")
-  staleAfter         Int? // seconds
-  successColour      String     @default("Green")
-  tags               Tag[]
-  ticketNumberOffset Int        @default(0)
-  tickets            Ticket[]
-  transcriptChannel  String?    @db.VarChar(19) // HTML transcripts are posted here when tickets close
-  transcriptDm       Boolean    @default(false) // attach the HTML transcript to the closed DM
-  userLimit          Int        @default(0) // open tickets per member across all categories; 0: no limit
-  webhookSecret      String?    @db.Text // encrypted
-  webhookUrl         String?    @db.Text
-  workingHours       Json       @default("[\"UTC\", [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"]]")
+  anonymousPollNotice   String?    @db.Text // shown on anonymous polls instead of the normal notice; null: the normal one
+  anonymousTicketNotice String?    @db.Text // the same, for the first DM of an anonymous member's ticket
+  archive               Boolean    @default(true)
+  autoClose             Int        @default(43200) // seconds
+  autoTag               Json       @default("[]")
+  blocklist             Json       @default("[]")
+  buttons               Json       @default("{}") // { [button]: { label, emoji, style } }
+  auditLogs             AuditLog[]
+  dashboardRoles        Json       @default("[]") // [{ id, permissions }]: roles that can use the dashboard, or just IDs from before permissions (see lib/dashboard-permissions.js)
+  categories            Category[]
+  claimButton           Boolean    @default(false)
+  closeButton           Boolean    @default(false)
+  closeRequests         Boolean    @default(true)
+  componentsV2          Boolean    @default(false) // send opening messages and panels with Discord's layout components (upstream #655)
+  createdAt             DateTime   @default(now())
+  errorColour           String     @default("Red")
+  feedback              Feedback[]
+  footer                String?    @default("Discord Tickets by eartharoid")
+  ghostPing             Boolean    @default(false)
+  holidays              Json       @default("[]") // ["YYYY-MM-DD", ...] in the working hours timezone
+  id                    String     @id @db.VarChar(19)
+  locale                String     @default("en-GB")
+  logChannel            String?    @db.VarChar(19)
+  logExclude            Json       @default("[]") // events not sent to the log channel
+  moveRelease           Boolean    @default(false) // /move releases claimed tickets
+  moveResend            Boolean    @default(false) // /move sends the new category's opening message
+  polls                 Poll[]
+  primaryColour         String     @default("#009999")
+  staleAfter            Int? // seconds
+  successColour         String     @default("Green")
+  tags                  Tag[]
+  ticketNumberOffset    Int        @default(0)
+  tickets               Ticket[]
+  transcriptChannel     String?    @db.VarChar(19) // HTML transcripts are posted here when tickets close
+  transcriptDm          Boolean    @default(false) // attach the HTML transcript to the closed DM
+  userLimit             Int        @default(0) // open tickets per member across all categories; 0: no limit
+  webhookSecret         String?    @db.Text // encrypted
+  webhookUrl            String?    @db.Text
+  workingHours          Json       @default("[\"UTC\", [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"], [\"00:00\",\"23:59\"]]")
 
   @@map("guilds")
 }

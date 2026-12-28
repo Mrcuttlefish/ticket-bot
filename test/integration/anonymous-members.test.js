@@ -325,6 +325,17 @@ test('anonymous members: nothing staff or admins can see says who they are, but 
 	assert.ok(client.log.entries.some(e => e.join(' ').includes('Anonymous reply') && e.join(' ').includes(staff.id)));
 });
 
+test('a server can use its own notice in the first message of an anonymous ticket', async () => {
+	const t = await setup({ settings: { anonymousTicketNotice: 'Only the owner can look up who you are.' } });
+	await t.open({ topic: 'something private' });
+	const text = embedText(t.creator.dms[0]);
+	assert.match(text, /Only the owner can look up who you are\./);
+	assert.doesNotMatch(text, /safety or legal reasons/);
+	assert.match(text, /don't write anything that says who you are/, 'how it works is always explained');
+	const ticket = await t.client.prisma.ticket.findFirst({ where: { guildId: t.guild.id } });
+	assert.equal(ticket.anonymousCreatorId, t.creator.id, 'who they are is still kept');
+});
+
 test('anonymous members: staff looking up someone\'s tickets don\'t find their anonymous ones', async () => {
 	const t = await setup();
 	const { channel } = await t.open();
