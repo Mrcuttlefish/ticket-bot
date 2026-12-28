@@ -137,6 +137,23 @@ const server = https.createServer({
 }, (req, res) => {
 	const path = req.url.split('?')[0].replace(/^\/api\/v\d+\/(users|oauth2)\//, '/api/$1/');
 	const key = `${req.method} ${path}`;
+	if (key === `PUT /api/v10/applications/${APP_ID}/commands`) {
+		// `tickets commands publish`: answer with the commands it sent, as Discord does
+		let raw = '';
+		req.on('data', chunk => (raw += chunk));
+		req.on('end', () => {
+			const commands = JSON.parse(raw).map((command, i) => ({
+				...command,
+				application_id: APP_ID,
+				id: String(BigInt(APP_ID) + BigInt(i + 1)),
+				version: '1',
+			}));
+			console.log(`200 ${req.method} ${req.headers.host}${req.url} (${commands.length} commands)`);
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify(commands));
+		});
+		return;
+	}
 	const body = key in routes ? routes[key] : routes[`${req.method} ${req.url.split('?')[0]}`];
 	req.resume();
 	if (body === undefined) {

@@ -19,22 +19,50 @@ const colours = {
 	warn: ['&6', '&e'],
 };
 
-module.exports = config => {
+const consoleFormat = log => {
+	const timestamp = dtf.fill('YYYY-MM-DD HH:mm:ss', log.timestamp);
+	const colour = colours[log.level.name];
+	return format(
+		short(`&f&!7 %s &r ${colour[0]}[%s]&r %s${colour[1]}%s&r`),
+		timestamp,
+		log.level.name.toUpperCase(),
+		log.namespace ? short(`&d(${log.namespace.toUpperCase()})&r `) : '',
+		log.content,
+	);
+};
+
+// extra places that want the console's output for a while (the console socket, see console-socket.js)
+const sinks = new Set();
+
+/**
+ * @param {(line: string) => void} sink
+ * @returns {() => void} removes the sink
+ */
+const addSink = sink => {
+	sinks.add(sink);
+	return () => sinks.delete(sink);
+};
+
+const logger = config => {
 	const transports = [
 		new ConsoleTransport({
-			format: log => {
-				const timestamp = dtf.fill('YYYY-MM-DD HH:mm:ss', log.timestamp);
-				const colour = colours[log.level.name];
-				return format(
-					short(`&f&!7 %s &r ${colour[0]}[%s]&r %s${colour[1]}%s&r`),
-					timestamp,
-					log.level.name.toUpperCase(),
-					log.namespace ? short(`&d(${log.namespace.toUpperCase()})&r `) : '',
-					log.content,
-				);
-			},
+			format: consoleFormat,
 			level: config.logs.level,
 		}),
+		{
+			level: config.logs.level,
+			write: log => {
+				if (sinks.size === 0) return;
+				const line = consoleFormat(log);
+				for (const sink of sinks) {
+					try {
+						sink(line);
+					} catch {
+						sinks.delete(sink);
+					}
+				}
+			},
+		},
 	];
 
 	if (config.logs.files.enabled) {
@@ -68,4 +96,7 @@ module.exports = config => {
 		transports,
 	});
 };
+
+module.exports = logger;
+module.exports.addSink = addSink;
 

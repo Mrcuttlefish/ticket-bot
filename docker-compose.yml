@@ -52,6 +52,8 @@ services:
       # the host's time zone, for the bot's logs (or set TZ below instead). /etc/timezone isn't mounted: it doesn't
       # exist on Fedora or RHEL, where Podman refuses to start the container (and Docker creates a directory there)
       - /etc/localtime:/etc/localtime:ro
+    # for `podman attach` / `docker attach`; console commands also work without attaching:
+    # `podman compose exec bot tickets commands publish` (or `docker compose exec ...`)
     tty: true
     stdin_open: true
     # The image has the same healthcheck, but Podman ignores healthchecks in OCI-format images, so it's here too
@@ -79,7 +81,7 @@ services:
       METRICS_TOKEN: null # set to a long random string to enable /metrics for Prometheus
       OVERRIDE_ARCHIVE: null
       PUBLIC_BOT: "false"
-      PUBLISH_COMMANDS: "false"
+      PUBLISH_COMMANDS: "false" # true publishes the slash commands at every start (or run `tickets commands publish`)
       # comma-separated Discord user IDs of superusers, who count as staff and rank above the owner in every server the
       # bot is in: they can read every ticket, export or replace a server's data, and change its settings
       SUPER: ""

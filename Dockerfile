@@ -34,6 +34,11 @@ RUN mkdir /app \
 RUN mkdir -p /home/container/user /home/container/logs \
     && chown -R container:container /home/container
 
+# `tickets <command>` runs a console command (e.g. `tickets commands publish`) in the running bot, without attaching
+# to it: `docker compose exec bot tickets commands publish`, or `podman compose exec bot ...`
+RUN printf '#!/bin/sh\nexec node /app/scripts/console.js "$@"\n' > /usr/local/bin/tickets \
+	&& chmod 755 /usr/local/bin/tickets
+
 USER container
 # PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING: Prisma's checksum host sometimes returns 403,
 # which stopped containers from starting (upstream #640)

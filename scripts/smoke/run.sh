@@ -95,6 +95,12 @@ else
 fi
 echo "Healthcheck passed"
 
+# console commands must work without attaching to the bot's stdin (Podman Desktop, Portainer, systemd, ...)
+echo "Publishing the commands with \`tickets commands publish\`..."
+"$ENGINE" exec "$BOT" tickets commands publish > "$TMP/publish.log" 2>&1 || true
+cat "$TMP/publish.log"
+grep -qE 'Published [0-9]+ commands' "$TMP/publish.log" || { echo "\`tickets commands publish\` didn't publish the commands"; exit 1; }
+
 # `stop` sends SIGTERM and waits 10 s before killing the container. Node must get the signal (the start
 # script execs it) and exit by itself, with status 0.
 echo "Stopping the bot..."
