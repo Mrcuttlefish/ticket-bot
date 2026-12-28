@@ -106,6 +106,10 @@ const client = new Client(config, log);
 config = client.config;
 log = client.log;
 
+// `tickets <command>` in the container (or `node scripts/console <command>`) runs a console command without
+// attaching to this process's stdin, which Podman Desktop, Portainer, systemd etc. don't give you
+require('./lib/console-socket').start(client).catch(error => log.warn('Console socket:', error.message));
+
 // start the bot and then the web server
 client.login().then(() => {
 	http(client);

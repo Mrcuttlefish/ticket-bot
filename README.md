@@ -93,6 +93,27 @@ There are 3 ways to get started with Discord Tickets:
 
 **[Read the documentation](https://discordtickets.app/getting-started/)** for more information.
 
+### Console commands (publishing slash commands, etc.)
+
+The bot's console commands, such as `commands publish` (registers or updates the slash commands in Discord), work in
+two ways:
+
+- **From any shell, with no need to attach to the bot:** run `tickets <command>` in the container. With Docker or
+  Podman Compose, from the folder with `docker-compose.yml`:
+  ```sh
+  docker compose exec bot tickets commands publish
+  podman compose exec bot tickets commands publish   # or podman-compose
+  ```
+  Without Compose, use the container's name: `podman exec <container> tickets commands publish`. This also works
+  from the terminal tab in Podman Desktop, Portainer or Cockpit (type `tickets commands publish` there), and with
+  Quadlet/systemd. Without Docker, run `node scripts/console commands publish` in the bot's folder, as the bot's user.
+  `tickets help` lists the commands. The bot's logs are shown until the command has finished.
+- **Typed into the bot's console:** `docker attach <container>` / `podman attach <container>` (detach with
+  `Ctrl-P` `Ctrl-Q`; `Ctrl-C` stops the bot). This needs `stdin_open` and `tty` (as in `docker-compose.yml`), and
+  `compose up` without `-d` shows the logs but doesn't pass what you type to the bot.
+
+To publish the commands every time the bot starts instead, set `PUBLISH_COMMANDS: "true"`.
+
 > This button is here because it looks nice, but I will cry if you click it before reading the [documentation](https://discordtickets.app/getting-started/). :)
 
 [![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template/eB6TkX?referralCode=Z3aYd2)
