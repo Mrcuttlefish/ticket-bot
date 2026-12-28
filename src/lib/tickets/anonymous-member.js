@@ -123,7 +123,10 @@ async function sendIntro({
 			})
 				.setColor(category.guild.primaryColour)
 				.setTitle(getMessage('dm.anonymous.opened.title', { guild: guild.name }))
-				.setDescription(getMessage('dm.anonymous.opened.description', { ticket: `${category.name} #${number}` })),
+				.setDescription([
+					getMessage('dm.anonymous.opened.description', { ticket: `${category.name} #${number}` }).trim(),
+					category.guild.anonymousTicketNotice || getMessage('dm.anonymous.opened.notice'),
+				].join('\n\n')),
 		],
 	});
 }

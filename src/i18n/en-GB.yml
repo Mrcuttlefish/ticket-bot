@@ -411,8 +411,7 @@ dm:
         **Send your messages here** and I'll pass them on to staff. A ✅ means your message was sent. Replies will arrive here too.
 
         Staff and server admins only see "Anonymous member" ({ticket}), so don't write anything that says who you are. Edits and deleted messages aren't passed on.
-
-        Your account is stored privately with the ticket, so that you can be identified if it's ever needed for safety or legal reasons.
+      notice: Your account is stored privately with the ticket, so that you can be identified if it's ever needed for safety or legal reasons.
       title: Your anonymous ticket in {guild}
     reopened: 🔓 Your anonymous ticket ({ticket}) has been reopened. Reply here to continue.
     requested: ✅ Staff have been asked to close your ticket.

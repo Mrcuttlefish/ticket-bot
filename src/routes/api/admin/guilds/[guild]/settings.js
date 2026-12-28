@@ -121,6 +121,11 @@ module.exports.patch = fastify => ({
 		// Update cached categories, which include guild settings
 		for (const { id } of settings.categories) await client.tickets.getCategory(id, true);
 
+		// polls people can still vote in should say the same as new ones
+		if (settings.anonymousPollNotice !== (original?.anonymousPollNotice ?? null)) {
+			client.tickets.track(client.polls.renderAnonymous(id));
+		}
+
 		// don't log the categories
 		delete settings.categories;
 

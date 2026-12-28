@@ -23,6 +23,17 @@ module.exports = async function buildApp(client) {
 	// for file uploads
 	fastify.register(require('@fastify/multipart'), { limits: { fileSize: 2 ** 27 } }); // 128 MiB
 
+	// Some proxies and tunnels send a request without a body as chunked instead of `Content-Length: 0`. Fastify then
+	// looks for a parser for its (missing) content type, and buttons that send no data, like closing a poll, fail with
+	// a 415. This only accepts an empty body: everything else without a known content type is still refused.
+	fastify.addContentTypeParser('*', { parseAs: 'buffer' }, (req, body, done) => {
+		if (!req.headers['content-type'] && body.length === 0) return done(null, undefined);
+		const error = new Error('Unsupported Media Type');
+		error.code = 'FST_ERR_CTP_INVALID_MEDIA_TYPE';
+		error.statusCode = 415;
+		done(error);
+	});
+
 	// cookies plugin, must be registered before oauth2 since oauth2@7.2.0
 	fastify.register(require('@fastify/cookie'));
 

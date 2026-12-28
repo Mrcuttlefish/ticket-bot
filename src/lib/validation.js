@@ -273,6 +273,17 @@ const creatorRoles = (value, field) => {
 
 /** @type {Record<string, FieldSpec>} */
 const guildSettings = {
+	// the servers' own text for the notices on anonymous polls and tickets; empty uses the normal text
+	anonymousPollNotice: {
+		nullable: true,
+		options: { max: 500 },
+		type: 'string',
+	},
+	anonymousTicketNotice: {
+		nullable: true,
+		options: { max: 1000 },
+		type: 'string',
+	},
 	archive: { type: 'boolean' },
 	autoClose: {
 		nullable: true,

@@ -1,6 +1,7 @@
 const { Button } = require('@eartharoid/dbf');
 const { MessageFlags } = require('discord.js');
 const ExtendedEmbedBuilder = require('../lib/embed');
+const { anonymousNotice } = require('../lib/polls/message');
 
 module.exports = class PollButton extends Button {
 	constructor(client, options) {
@@ -22,6 +23,7 @@ module.exports = class PollButton extends Button {
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		const settings = await client.prisma.guild.findUnique({
 			select: {
+				anonymousPollNotice: true,
 				errorColour: true,
 				locale: true,
 				successColour: true,
@@ -61,7 +63,9 @@ module.exports = class PollButton extends Button {
 			});
 		}
 
-		const privacy = getMessage(`poll.vote.${poll.anonymous ? 'anonymous' : 'named'}`);
+		const privacy = poll.anonymous
+			? anonymousNotice(settings, getMessage, 'vote')
+			: getMessage('poll.vote.named');
 		await interaction.editReply({
 			embeds: [
 				new ExtendedEmbedBuilder()
